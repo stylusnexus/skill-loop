@@ -21,8 +21,8 @@ Thumbs.db
 .env.local
 skill-loop.code-workspace
 
-docs
 CLAUDE.md
 .claude/auto-memory/*
 .claude/settings.local.json
 docs/*
+!docs/replay.md

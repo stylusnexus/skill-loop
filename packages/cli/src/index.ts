@@ -9,7 +9,8 @@ function printUsage() {
   console.log('  status     Health dashboard');
   console.log('  inspect    Analyze patterns and detect staleness');
   console.log('  amend      Propose fixes for flagged skills');
-  console.log('  evaluate   Score a proposed amendment');
+  console.log('  evaluate   Measure an amendment using paired replay');
+  console.log('  replay     Compare definition files on fixed fixtures');
   console.log('  rollback   Revert an accepted amendment');
   console.log('  log        Manually log a skill run');
   console.log('  gc         Prune old runs');
@@ -57,6 +58,11 @@ async function main() {
     case 'evaluate': {
       const { evaluateCommand } = await import('./commands/evaluate.js');
       await evaluateCommand(projectRoot, args);
+      break;
+    }
+    case 'replay': {
+      const { replayCommand } = await import('./commands/replay.js');
+      await replayCommand(projectRoot, args);
       break;
     }
     case 'rollback': {

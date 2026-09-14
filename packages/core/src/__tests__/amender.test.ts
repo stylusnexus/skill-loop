@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { Amender } from '../amender.js';
+import { sha256 } from '../replay.js';
 import { TelemetryWriter } from '../telemetry.js';
 import { RegistryManager } from '../registry.js';
 import { DEFAULT_CONFIG } from '../config.js';
 import { readJsonl } from '../storage.js';
 import { getCurrentBranch, branchExists, checkoutBranch } from '../git.js';
-import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, mkdir, readFile, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -44,6 +45,7 @@ describe('Amender', () => {
     await exec('git', ['init'], { cwd: dir });
     await exec('git', ['config', 'user.email', 'test@test.com'], { cwd: dir });
     await exec('git', ['config', 'user.name', 'Test'], { cwd: dir });
+    await writeFile(join(dir, '.gitignore'), '.skill-telemetry/\n');
     await writeFile(join(dir, 'README.md'), '# Test');
     await exec('git', ['add', '.'], { cwd: dir });
     await exec('git', ['commit', '-m', 'init'], { cwd: dir });
@@ -134,6 +136,7 @@ describe('Amender', () => {
     expect(result.applied).toHaveLength(1);
     expect(result.applied[0].status).toBe('proposed');
     expect(result.applied[0].branchName).toMatch(/^skill-loop\/amend-failing-skill-/);
+    expect(result.applied[0].branchCommit).toMatch(/^[0-9a-f]{40,64}$/);
     expect(result.applied[0].changeType).toBe('instruction');
 
     // Branch should exist
@@ -146,6 +149,9 @@ describe('Amender', () => {
     const amendments = await readJsonl<Amendment>(join(telemetryDir, 'amendments.jsonl'));
     expect(amendments).toHaveLength(1);
     expect(amendments[0].id).toBe(result.applied[0].id);
+    expect(amendments[0].replaySnapshot?.baselineSha256).toBe(sha256(amendments[0].replaySnapshot!.baselineContent));
+    expect(amendments[0].replaySnapshot?.candidateSha256).toBe(sha256(amendments[0].replaySnapshot!.candidateContent));
+    expect(amendments[0].replaySnapshot?.skillPath).toBe('.claude/skills/failing-skill/SKILL.md');
   });
 
   it('skips skills not in registry', async () => {
@@ -166,5 +172,70 @@ describe('Amender', () => {
 
     expect(result.skipped).toHaveLength(1);
     expect(result.skipped[0]).toContain('ghost-skill');
+  });
+
+  it('labels an in-place fix unmeasured and rolls it back once', async () => {
+    const skillId = await createSkillAndScan('direct-fix', 'Do stuff.');
+    const skillFile = join(dir, '.claude', 'skills', 'direct-fix', 'SKILL.md');
+    const original = await readFile(skillFile, 'utf8');
+    const writer = new TelemetryWriter(telemetryDir);
+    for (let i = 0; i < 5; i++) await writer.logRun(makeRun({ skillId, outcome: 'failure', errorType: 'runtime_error', errorDetail: 'Tool Bash failed' }));
+    const amender = new Amender(dir, telemetryDir, config);
+    const diagnosis = await amender.diagnose([{ skillId, skillName: 'direct-fix', reasons: ['Failure rate 100% exceeds threshold'], severity: 'high' }]);
+    expect(diagnosis.proposals).toHaveLength(1);
+    const applied = await amender.applyFixes({ proposalIds: [diagnosis.proposals[0].id] });
+    expect(applied.applied).toHaveLength(1);
+    const records = await readJsonl<Amendment>(join(telemetryDir, 'amendments.jsonl'));
+    expect(records[0].status).toBe('applied_unmeasured');
+    expect(records[0].evaluationReportPath).toBeUndefined();
+    expect(await readFile(skillFile, 'utf8')).not.toBe(original);
+    expect((await amender.rollback('direct-fix')).success).toBe(true);
+    expect(await readFile(skillFile, 'utf8')).toBe(original);
+    expect((await amender.rollback('direct-fix')).success).toBe(false);
+  });
+
+  it('does not commit unrelated staged files with a branch amendment', async () => {
+    const skillId = await createSkillAndScan('dirty-skill', 'Do stuff.');
+    const writer = new TelemetryWriter(telemetryDir);
+    for (let i = 0; i < 5; i++) await writer.logRun(makeRun({ skillId, outcome: 'failure', errorType: 'runtime_error', errorDetail: 'Tool Bash failed' }));
+    await writeFile(join(dir, 'unrelated.txt'), 'user change');
+    await exec('git', ['add', 'unrelated.txt'], { cwd: dir });
+    const before = (await exec('git', ['branch', '--list'], { cwd: dir })).stdout;
+    const result = await new Amender(dir, telemetryDir, config).amend([{ skillId, skillName: 'dirty-skill', reasons: ['Failure rate 100% exceeds threshold'], severity: 'high' }], false);
+    expect(result.applied).toHaveLength(0);
+    expect(result.skipped).toHaveLength(1);
+    expect((await exec('git', ['branch', '--list'], { cwd: dir })).stdout).toBe(before);
+    expect((await exec('git', ['diff', '--cached', '--name-only'], { cwd: dir })).stdout.trim()).toBe('unrelated.txt');
+    expect((await readJsonl<Amendment>(join(telemetryDir, 'amendments.jsonl')))).toHaveLength(0);
+  });
+
+  it('restores the original branch, skill, and index after a pre-commit hook rejects the amendment', async () => {
+    const skillId = await createSkillAndScan('hook-fail', 'Do stuff.');
+    const skillFile = join(dir, '.claude', 'skills', 'hook-fail', 'SKILL.md');
+    const original = await readFile(skillFile, 'utf8');
+    const hook = join(dir, '.git', 'hooks', 'pre-commit');
+    await writeFile(hook, '#!/bin/sh\nexit 1\n');
+    await chmod(hook, 0o755);
+    const writer = new TelemetryWriter(telemetryDir);
+    for (let i = 0; i < 5; i++) await writer.logRun(makeRun({ skillId, outcome: 'failure', errorType: 'runtime_error', errorDetail: 'Tool Bash failed' }));
+    const before = (await exec('git', ['branch', '--list'], { cwd: dir })).stdout;
+    const result = await new Amender(dir, telemetryDir, config).amend([{ skillId, skillName: 'hook-fail', reasons: ['Failure rate 100% exceeds threshold'], severity: 'high' }], false);
+    expect(result.applied).toHaveLength(0);
+    expect(await getCurrentBranch(dir)).toBe(originalBranch);
+    expect(await readFile(skillFile, 'utf8')).toBe(original);
+    expect((await exec('git', ['status', '--porcelain'], { cwd: dir })).stdout.trim()).toBe('');
+    expect((await exec('git', ['branch', '--list'], { cwd: dir })).stdout).toBe(before);
+  });
+
+  it('does not create an amendment branch from detached HEAD', async () => {
+    const skillId = await createSkillAndScan('detached', 'Do stuff.');
+    const writer = new TelemetryWriter(telemetryDir);
+    for (let i = 0; i < 5; i++) await writer.logRun(makeRun({ skillId, outcome: 'failure', errorType: 'runtime_error', errorDetail: 'Tool Bash failed' }));
+    await exec('git', ['checkout', '--detach', 'HEAD'], { cwd: dir });
+    const before = (await exec('git', ['branch', '--list'], { cwd: dir })).stdout;
+    const result = await new Amender(dir, telemetryDir, config).amend([{ skillId, skillName: 'detached', reasons: ['Failure rate 100% exceeds threshold'], severity: 'high' }], false);
+    expect(result.applied).toHaveLength(0);
+    expect(await getCurrentBranch(dir)).toBe('HEAD');
+    expect((await exec('git', ['branch', '--list'], { cwd: dir })).stdout).toBe(before);
   });
 });

@@ -15,7 +15,7 @@ SKILL --> RUN --> OBSERVE --> INSPECT --> FIX
 1. **Observe** -- Automatically detects and logs skill usage via tiered confidence scoring -- no explicit logging required
 2. **Inspect** -- Detects failure patterns, staleness (dead file references), content drift, routing errors, and usage trends
 3. **Amend** -- Proposes targeted SKILL.md patches grounded in evidence from past runs
-4. **Evaluate** -- Tests amendments against recent failure cases on a git branch before any human sees a PR
+4. **Evaluate** -- Measures exact baseline/candidate definitions on frozen fixtures with an explicitly selected runner
 5. **Update/Rollback** -- Merges improvements via PR; rolls back if post-merge monitoring shows regression
 
 ## Packages
@@ -257,7 +257,8 @@ For programmatic use, individual tools are also available:
 | `skill_loop_runs` | Query run history, filter by skill name or outcome |
 | `skill_loop_inspect` | Analyze run patterns, detect staleness, flag degrading skills |
 | `skill_loop_amend` | Propose SKILL.md fixes (legacy branch mode) |
-| `skill_loop_evaluate` | Score an amendment against baseline and accept/reject |
+| `skill_loop_evaluate` | Measure a snapshotted amendment; absent replay evidence is inconclusive |
+| `skill_loop_replay` | Compare selected agent or skill definition files without installing either |
 | `skill_loop_amendments` | List amendment history with status filter |
 
 ## How it works
@@ -352,7 +353,8 @@ npx skill-loop --help
 | `log <skill> <outcome>` | Manually log a skill run |
 | `inspect` | Full analysis with pattern detection and staleness scoring |
 | `amend` | Generate amendments for flagged skills |
-| `evaluate <id>` | Test a proposed amendment against recent failures |
+| `evaluate <id>` | Measure a snapshotted amendment using explicit paired replay |
+| `replay` | Compare baseline/candidate files on frozen fixtures |
 | `rollback <id>` | Revert a merged amendment via `git revert` |
 | `gc` | Prune runs older than `maxRunAgeDays` |
 | `sessions` | Show active detection sessions |
@@ -483,3 +485,13 @@ If you have a skill named `loop`, Claude may match `skill-loop` as `Skill(loop)`
 ## License
 
 MIT
+
+## Paired replay
+
+`evaluate` no longer assigns estimated bonuses to proposed changes. It needs exact
+proposal-time snapshots, frozen fixtures, and an explicit trusted runner. Missing
+evidence is inconclusive; branches remain intact. Standalone `replay` also compares
+agent definitions. See [the protocol and runnable example](docs/replay.md).
+
+Run `npm test`, `npm run lint`, and `npm run test:cli` for core checks, typechecking,
+and the real subprocess CLI smoke. In-place fixes remain applied but unevaluated.

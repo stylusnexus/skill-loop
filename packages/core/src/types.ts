@@ -154,8 +154,21 @@ export interface Amendment {
   baselineScore?: number;
   /** How many runs in the evaluation */
   evaluationRunCount?: number;
+  /** Exact skill bytes captured when the proposal was created. Older records are not replayable. */
+  replaySnapshot?: {
+    skillPath: string;
+    baselineContent: string;
+    candidateContent: string;
+    baselineSha256: string;
+    candidateSha256: string;
+  };
+  /** Immutable measured replay report; only set after a complete verdict. */
+  evaluationReportPath?: string;
+  evaluationReportSha256?: string;
   /** Git branch for the PR (branch mode only) */
   branchName?: string;
+  /** Candidate commit created with the proposed branch; replay requires this exact revision. */
+  branchCommit?: string;
   /** Path to backup of original file (in-place mode) */
   backupPath?: string;
   /** How this amendment was applied */
@@ -171,7 +184,7 @@ export interface Amendment {
 }
 
 export type AmendmentChangeType = 'trigger' | 'instruction' | 'reference' | 'output_format' | 'guard' | 'content_drift';
-export type AmendmentStatus = 'proposed' | 'evaluating' | 'accepted' | 'rejected' | 'rolled_back';
+export type AmendmentStatus = 'proposed' | 'evaluating' | 'accepted' | 'applied_unmeasured' | 'rejected' | 'rolled_back';
 
 export interface EvidenceSummary {
   failureRate: number;
