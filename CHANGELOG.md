@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.5] - 2026-12-10
+
+### Changed
+- Publish both packages from GitHub Actions with npm trusted publishing. The packages themselves have no code changes.
+
 ## [0.3.4] - 2026-12-10
 
 ### Fixed
