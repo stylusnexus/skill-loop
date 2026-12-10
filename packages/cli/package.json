@@ -1,6 +1,6 @@
 {
   "name": "@stylusnexus/skill-loop-cli",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "CLI for skill-loop: inspect, amend, evaluate, and maintain AI coding tool skills",
   "bin": {
     "skill-loop": "dist/index.js",
@@ -14,9 +14,9 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@stylusnexus/skill-loop": "*",
     "@modelcontextprotocol/sdk": "^1.27.0",
-    "zod": "^3.24.0"
+    "@stylusnexus/skill-loop": "*",
+    "zod": "^4.6.7"
   },
   "license": "MIT",
   "repository": {
