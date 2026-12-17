@@ -11,6 +11,7 @@ function printUsage() {
   console.log('  amend      Propose fixes for flagged skills');
   console.log('  evaluate   Measure an amendment using paired replay');
   console.log('  replay     Compare definition files on fixed fixtures');
+  console.log('  fixture    Turn a failed run into a replay test case');
   console.log('  rollback   Revert an accepted amendment');
   console.log('  log        Manually log a skill run');
   console.log('  gc         Prune old runs');
@@ -63,6 +64,11 @@ async function main() {
     case 'replay': {
       const { replayCommand } = await import('./commands/replay.js');
       await replayCommand(projectRoot, args);
+      break;
+    }
+    case 'fixture': {
+      const { fixtureCommand } = await import('./commands/fixture.js');
+      await fixtureCommand(projectRoot, args);
       break;
     }
     case 'rollback': {

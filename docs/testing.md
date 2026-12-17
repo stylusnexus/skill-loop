@@ -11,7 +11,7 @@ local file paths.
 | Command | Result |
 |---|---|
 | `npm run build` | Passed |
-| `npm test` (core) | 145 of 145 passed, in 18 files |
+| `npm test` (core) | 146 of 146 passed, in 19 files |
 | `npx vitest run --root packages/cli` | 3 of 3 passed |
 | `npm run test:cli` | Passed: accept, reject and not-enough-evidence verdicts, from the CLI and the MCP server |
 
@@ -78,6 +78,37 @@ repositories. It did not run them.
 Five more public repositories have no `SKILL.md` files. Six were not checked,
 because there was no local copy.
 
+## Real failures: is the request enough?
+
+No. We checked saved Claude Code sessions for our public repositories. In 11
+replies, a tool failed after a skill started. Most requests were short follow-ups
+such as "build it here" or "merge and release". They depend on the earlier
+conversation and on the state of the files. We reviewed these by reading them,
+and did not replay them.
+
+So a failed run now also saves the earlier requests and a snapshot of the files.
+
+| Test case built from | Old skill reproduced the original failure | Verdict |
+|---|---|---|
+| The request alone ("Do it now") | 0 of 2 | `rejected`, both skills 0 |
+| Request, earlier request and file snapshot | 2 of 2 | `inconclusive` |
+
+The second verdict was `inconclusive` because the fixed skill passed once and
+failed once: in one run the model ran the script from the wrong folder.
+
+## Do skill-loop's own proposed fixes pass?
+
+No, not in the three cases tested. Each had 3 real failed runs, a fix from
+`skill-loop amend` and a replay with `claude-haiku-5-5`.
+
+| Case | Proposed fix | Verdict |
+|---|---|---|
+| The script moved | Marks the old path as not found | `inconclusive` |
+| The error says how to fix it | Adds the error to a "Known Issues" section | `rejected`, 0 passes |
+| The error does not say | Adds the error to a "Known Issues" section | `rejected`, 0 passes |
+
+The proposed fixes are fixed templates. No model writes them.
+
 ## What is proven
 
 - A tool that fails during a skill run marks the run as failed (live test).
@@ -90,17 +121,16 @@ because there was no local copy.
 
 ## What is not proven
 
-- That saved requests are enough for most real failures. The one case tested
-  was self-contained. A request that depends on earlier messages is not.
-- That a fix proposed by skill-loop passes replay. The fixed skill was
-  hand-written.
+- How many real failures can be replayed. State outside the files, such as
+  services, rate limits and browser pages, is not saved.
+- That a fix proposed by skill-loop passes replay. None did.
 - Runs from interrupted replies, long replies or subagents, in real Claude Code.
 - A skill started with a slash command.
 
 ## Known limits
 
-- You write each test case and its expected result by hand. `evaluate` does not
-  read the saved requests.
+- `skill-loop fixture` builds a test case from a failed run. You write the
+  expected result.
 - A failed tool marks the skill that started last as failed, even if the model
   then recovers, or the tool was not part of the skill.
 - A reply that you interrupt is logged as `unknown`.

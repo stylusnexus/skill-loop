@@ -14,6 +14,7 @@ import type {
 } from './types.js';
 import { readJson, writeJsonAtomic } from './storage.js';
 import { TelemetryWriter } from './telemetry.js';
+import { snapshotWorkspace, keepSnapshot } from './snapshot.js';
 import { scrubCredentials, prepareInput, inputForOutcome } from './run-input.js';
 
 // ─── Registry Cache ───────────────────────────────────────────────
@@ -292,6 +293,7 @@ async function commitSession(
     platform: 'claude',
     taskContext: session.taskContext,
     input: inputForOutcome(outcome, session.input),
+    ...(outcome === 'failure' || outcome === 'partial' ? { context: session.context, snapshot: session.snapshot } : {}),
     taskTags: [],
     outcome,
     errorType: errorDetail ? 'runtime_error' : undefined,
@@ -332,8 +334,35 @@ function turnPath(telemetryDir: string, sessionId: string): string {
   return join(telemetryDir, SESSIONS_DIR, 'turns', `${sessionId.replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
 }
 
-async function readTurn(telemetryDir: string, sessionId?: string): Promise<{ prompt: string } | null> {
-  return sessionId ? readJson<{ prompt: string }>(turnPath(telemetryDir, sessionId)) : null;
+interface Turn {
+  prompt: string;
+  /** Earlier requests, oldest first */
+  history: string[];
+  snapshot?: string;
+  /** False once the reply ended */
+  active: boolean;
+}
+
+const MAX_HISTORY = 5;
+
+async function readTurn(telemetryDir: string, sessionId?: string): Promise<Turn | null> {
+  if (!sessionId) return null;
+  return readJson<Turn>(turnPath(telemetryDir, sessionId)).catch(() => null);
+}
+
+async function activeTurn(telemetryDir: string, sessionId?: string): Promise<Turn | null> {
+  const turn = await readTurn(telemetryDir, sessionId);
+  return turn?.active ? turn : null;
+}
+
+/** Turn files hold requests, so they are removed after a week without use. */
+async function pruneTurns(telemetryDir: string): Promise<void> {
+  const dir = join(telemetryDir, SESSIONS_DIR, 'turns');
+  for (const name of await readdir(dir).catch(() => [] as string[])) {
+    const file = join(dir, name);
+    const info = await stat(file).catch(() => null);
+    if (info && Date.now() - info.mtimeMs > 7 * 24 * 60 * 60 * 1000) await rm(file, { force: true });
+  }
 }
 
 // ─── Pipeline ─────────────────────────────────────────────────────
@@ -459,6 +488,7 @@ export class DetectionPipeline {
     const skill = registry.skills.find(s => s.id === skillId);
     if (!skill) return;
 
+    const turn = await activeTurn(this.telemetryDir, event.session_id);
     const session: DetectionSession = {
       sessionId: event.session_id ?? randomUUID(),
       skillId,
@@ -470,7 +500,9 @@ export class DetectionPipeline {
       primaryMethod: detection.primarySignal.method,
       compositeConfidence: detection.compositeConfidence,
       taskContext: this.extractTaskContext(event),
-      input: prepareInput((await readTurn(this.telemetryDir, event.session_id))?.prompt ?? JSON.stringify(event.tool_input)),
+      input: prepareInput(turn?.prompt ?? JSON.stringify(event.tool_input)),
+      context: turn?.history,
+      snapshot: turn?.snapshot,
       signals: detection.signals,
     };
     await createSession(this.telemetryDir, session);
@@ -483,7 +515,7 @@ export class DetectionPipeline {
       ? scrubCredentials(event.tool_error).slice(0, 500)
       : undefined;
 
-    if (await readTurn(this.telemetryDir, event.session_id)) {
+    if (await activeTurn(this.telemetryDir, event.session_id)) {
       // A failed tool counts against the skill that started last, not every open one.
       const latest = (await openRuns(this.telemetryDir, event.session_id))
         .sort((x, y) => y.session.startedAt.localeCompare(x.session.startedAt))[0];
@@ -513,8 +545,15 @@ export class DetectionPipeline {
 
     // An interrupted reply never reaches Stop, so its outcome is not known.
     await this.handleStopEvent(sessionId, 'unknown');
-    await mkdir(join(this.telemetryDir, SESSIONS_DIR, 'turns'), { recursive: true });
-    await writeJsonAtomic(turnPath(this.telemetryDir, sessionId), { prompt: prepareInput(prompt) });
+    await pruneTurns(this.telemetryDir);
+    const previous = await readTurn(this.telemetryDir, sessionId);
+    const turn: Turn = {
+      prompt: prepareInput(prompt),
+      history: previous ? [...previous.history, previous.prompt].slice(-MAX_HISTORY) : [],
+      snapshot: await snapshotWorkspace(this.projectRoot),
+      active: true,
+    };
+    await writeJsonAtomic(turnPath(this.telemetryDir, sessionId), turn);
   }
 
   /** The reply ended. Commits every run opened in this session. */
@@ -523,10 +562,15 @@ export class DetectionPipeline {
 
     for (const run of await openRuns(this.telemetryDir, sessionId)) {
       const { errorDetail } = run.session;
-      await commitSession(this.telemetryDir, run.session, errorDetail ? 'failure' : cleanOutcome, errorDetail);
+      const outcome = errorDetail ? 'failure' : cleanOutcome;
+      await commitSession(this.telemetryDir, run.session, outcome, errorDetail);
+      if (outcome === 'failure' && run.session.snapshot) {
+        await keepSnapshot(this.projectRoot, run.session.runId, run.session.snapshot);
+      }
       await deleteRun(run);
     }
-    await rm(turnPath(this.telemetryDir, sessionId), { force: true });
+    const turn = await readTurn(this.telemetryDir, sessionId);
+    if (turn) await writeJsonAtomic(turnPath(this.telemetryDir, sessionId), { ...turn, active: false });
   }
 
   private collectSignals(event: PreEvent, registry: SkillRegistry): DetectionSignal[] {

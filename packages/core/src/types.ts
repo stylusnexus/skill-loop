@@ -57,6 +57,10 @@ export interface SkillRun {
   taskContext: string;
   /** Full input of a failed or partial run, kept locally for replay fixtures. Never synced. */
   input?: string;
+  /** Earlier requests in the same session, oldest first. Failed runs only. */
+  context?: string[];
+  /** Git commit holding the files as they were at the request. Failed runs only. */
+  snapshot?: string;
   /** Normalized labels for cohort analysis */
   taskTags: string[];
   outcome: RunOutcome;
@@ -115,6 +119,8 @@ export interface DetectionSession {
   taskContext: string;
   /** Full tool input, saved to the run only if it fails */
   input?: string;
+  context?: string[];
+  snapshot?: string;
   /** First tool error seen while the run was open */
   errorDetail?: string;
   signals: DetectionSignal[];

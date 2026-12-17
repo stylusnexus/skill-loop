@@ -50,13 +50,25 @@ proposal unchanged. `replay` has no such minimum.
 
 ## Test cases from failed runs
 
-Failed and partial runs keep their input in the `input` field of
-`.skill-telemetry/runs.jsonl`. Copy it into a fixture's `task` and write the
-expected result yourself. With all the Claude Code hooks installed, this is
-the request you typed. It does not include earlier messages or the state of your
-files, so add those to the fixture yourself. A failed tool
-marks the latest skill run as failed. The file stays on your
-machine. It can contain secrets that you typed, so read it before you share it.
+```sh
+skill-loop fixture <run-id> --out fixtures
+```
+
+This writes one test case from a failed run that the Claude Code hooks logged:
+
+- `task`: up to 5 earlier requests from the same session, then the request.
+- `workspace`: the files as they were when you sent the request, including new
+  files that git does not ignore.
+- `oracle`: a placeholder. Replace it with the expected result. Until you do,
+  replay gives no verdict.
+
+The project must be a git repository. Use `--include <path>` (repeatable) if the
+project is over the replay limit of 500 files or 10 MB.
+
+State outside the files is not saved. The snapshot is a git commit under
+`refs/skill-loop/`. It stays on your machine unless you push all refs, for
+example with `git push --mirror`. It can contain secrets from files that git does
+not ignore.
 
 ## Fixture suite
 

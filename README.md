@@ -62,8 +62,11 @@ failed runs before it gives a verdict.
 
 ## What it does not do
 
+- Its proposed changes are simple templates, not written by a model. In our tests,
+  none passed replay. Treat them as a starting point.
 - It does not judge the quality of an answer. Automatic logging sees failed tools, not wrong results.
-- It does not write your test cases. You supply each expected result.
+- It does not write expected results. `skill-loop fixture` builds a test case from
+  a failed run, and you say what the right result is.
 - It does not include a runner for a real model. See [replay](docs/replay.md).
 - It does not merge or publish anything.
 
