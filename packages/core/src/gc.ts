@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import type { SkillRun, RunsIndex, SkillLoopConfig } from './types.js';
 import { dropSnapshot } from './snapshot.js';
+import { readCorrections } from './corrections.js';
 import { readJsonl, writeJsonAtomic } from './storage.js';
 
 export interface GcResult {
@@ -17,6 +18,13 @@ export interface GcResult {
 export async function gc(telemetryDir: string, config: SkillLoopConfig): Promise<GcResult> {
   const runsPath = join(telemetryDir, 'runs.jsonl');
   const indexPath = join(telemetryDir, 'runs-index.json');
+
+  const correctionsPath = join(telemetryDir, 'corrections.jsonl');
+  const oldest = new Date(Date.now() - config.retention.maxRunAgeDays * 24 * 60 * 60 * 1000).toISOString();
+  const corrections = await readCorrections(telemetryDir);
+  if (corrections.some(c => c.at < oldest)) {
+    await writeFile(correctionsPath, corrections.filter(c => c.at >= oldest).map(c => JSON.stringify(c) + '\n').join(''), 'utf-8');
+  }
 
   const allRuns = await readJsonl<SkillRun>(runsPath);
   const runsBefore = allRuns.length;

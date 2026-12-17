@@ -21,6 +21,7 @@ import {
   claudeHookCommand,
   CLAUDE_HOOKS,
   usageReport,
+  recordCorrection,
   readHistory,
   HISTORY_FOLDERS,
 } from '@stylusnexus/skill-loop';
@@ -592,12 +593,17 @@ server.registerTool(
   {
     title: 'Log Skill Run',
     description:
-      'Log a skill run outcome. Use this after a skill executes to record whether it succeeded or failed. This data feeds the inspect and amend pipeline.',
+      'Log a skill run outcome. Use this after a skill executes to record whether it succeeded or failed. Also use it whenever the user corrects or rejects what a skill produced: pass correction with their words, even if no tool failed. This data feeds the inspect and amend pipeline.',
     inputSchema: z.object({
       skillName: z.string().describe('Name of the skill that ran'),
       outcome: z
         .enum(['success', 'failure', 'partial', 'unknown'])
-        .describe('Outcome of the skill run'),
+        .optional()
+        .describe('Outcome of the skill run. Required unless correction is given'),
+      correction: z
+        .string()
+        .optional()
+        .describe('What the user said was wrong with the output of a run already logged'),
       taskContext: z
         .string()
         .optional()
@@ -608,7 +614,7 @@ server.registerTool(
         .describe('Error message if the skill failed'),
     }),
   },
-  async ({ skillName, outcome, taskContext, errorDetail }) => {
+  async ({ skillName, outcome, taskContext, errorDetail, correction }) => {
     const projectRoot = getProjectRoot();
     const config = await loadConfig(projectRoot);
     const telemetryDir = join(projectRoot, config.telemetryDir);
@@ -627,6 +633,14 @@ server.registerTool(
           },
         ],
       };
+    }
+
+    if (correction) {
+      await recordCorrection(telemetryDir, skill.id, correction);
+      return { content: [{ type: 'text' as const, text: `Recorded a correction for "${skillName}"` }] };
+    }
+    if (!outcome) {
+      return { content: [{ type: 'text' as const, text: 'Give an outcome or a correction.' }], isError: true };
     }
 
     const run: SkillRun = {
@@ -1088,7 +1102,8 @@ server.registerTool(
         return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true };
       }
     }
-    const report = await usageReport({ projectRoot: getProjectRoot(), days, history });
+    const root = getProjectRoot();
+    const report = await usageReport({ projectRoot: root, days, history, telemetryDir: join(root, (await loadConfig(root)).telemetryDir) });
     const note = report.countingSince
       ? 'Counts cover only Claude Code hooks and the sessions read now. A skill used in another app can look unused.\n'
       : 'Nothing has been counted yet, so no skill is called unused. `skill-loop init` can turn counting on.\n';

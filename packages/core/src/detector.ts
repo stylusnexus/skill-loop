@@ -16,6 +16,7 @@ import { readJson, writeJsonAtomic } from './storage.js';
 import { TelemetryWriter } from './telemetry.js';
 import { snapshotWorkspace, keepSnapshot } from './snapshot.js';
 import { scrubCredentials, prepareInput, inputForOutcome } from './run-input.js';
+import { isNoiseError } from './corrections.js';
 
 // ─── Registry Cache ───────────────────────────────────────────────
 
@@ -511,7 +512,7 @@ export class DetectionPipeline {
   async handlePostEvent(event: PostEvent): Promise<void> {
     if (!this.config.enabled) return;
 
-    const error = event.tool_error && !event.is_interrupt
+    const error = event.tool_error && !event.is_interrupt && !isNoiseError(event.tool_error)
       ? scrubCredentials(event.tool_error).slice(0, 500)
       : undefined;
 

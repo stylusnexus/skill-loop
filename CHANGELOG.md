@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ## [Unreleased]
 
 ### Added
+- Corrections: `skill_loop_log` takes your correction of a skill's output. `skill_loop_usage` shows corrections beside tool errors, and `inspect` flags them.
 - `skill_loop_usage`: which installed skills, plugin skills included, are used or unused over 30, 60 or 90 days. Optional counting hooks cover all projects, and past sessions can be read after you agree.
 - A process diagram, a data model diagram and a test record in `docs/`.
 - MCP tools `skill_loop_failures` and `skill_loop_propose`: your agent writes a fix from the failed runs. You are asked before it is drafted. After 3 failures the Claude Code Stop hook tells you.
@@ -21,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - A skill whose steps failed was logged as a success. The Claude Code hooks now record failed tools and close a run when the reply ends. Run `skill-loop init` again to add the new hooks.
 
 ### Changed
+- Rate limits, network failures and tools you stopped no longer mark a skill run as failed.
 - A failed tool marks the latest skill run in the reply as failed, even if Claude then recovers. An interrupted reply is logged as `unknown`.
 - `evaluate` no longer estimates a score from the type of fix. It needs test cases and a runner.
 

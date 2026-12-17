@@ -29,6 +29,8 @@ export { createFixture } from './fixture.js';
 export type { FixtureResult } from './fixture.js';
 export { inputForOutcome, scrubCredentials } from './run-input.js';
 export { logSkillRun } from './adapters/log-skill-run.js';
+export { recordCorrection, readCorrections, isNoiseError } from './corrections.js';
+export type { Correction } from './corrections.js';
 export { usageReport, readHistory, recordFromHook, startTracking, HISTORY_FOLDERS } from './usage.js';
 export type { UsageReport, SkillUsage, UsageEvent, HistorySource } from './usage.js';
 export type { LogSkillRunOptions } from './adapters/log-skill-run.js';
