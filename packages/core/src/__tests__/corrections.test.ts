@@ -51,6 +51,20 @@ describe('right results', () => {
     expect(report.skills.find(s => s.name === 'art:draw')?.corrections).toBe(1);
   });
 
+  it('does not count a failure with no error text as a tool error', async () => {
+    await writeFile(join(telemetry, 'runs.jsonl'), JSON.stringify({ id: 'r1', skillId: 'k1', outcome: 'failure', timestamp: new Date().toISOString() }) + '\n');
+    expect(await skill()).toMatchObject({ toolErrors: 0 });
+  });
+
+  it('recovers corrections left behind by an interrupted cleanup', async () => {
+    const row = (note: string) => JSON.stringify({ skill: 'deploy', at: new Date().toISOString(), note }) + '\n';
+    const kept = row('kept');
+    await writeFile(join(telemetry, 'corrections.jsonl'), kept);
+    await writeFile(join(telemetry, 'corrections.jsonl.gc'), kept + row('stranded'));
+    await gc(telemetry, await loadConfig(dir));
+    expect((await readCorrections(telemetry)).map(c => c.note).sort()).toEqual(['kept', 'stranded']);
+  });
+
   it('lets gc remove old corrections', async () => {
     await writeFile(join(telemetry, 'corrections.jsonl'), JSON.stringify({ skill: 'deploy', at: '2000-01-01T00:00:00.000Z', note: 'old' }) + '\n');
     await gc(telemetry, await loadConfig(dir));
@@ -62,13 +76,13 @@ describe('right results', () => {
     expect(await skill()).toMatchObject({ toolErrors: 1, corrections: 0 });
   });
 
-  it.each(['API rate limit exceeded', 'Exit code 1\ngh: API rate limit exceeded for user ID 1.', 'API Error: 429 {"type":"rate_limit_error"}', 'Error: connect ETIMEDOUT 10.0.0.1:443', 'HTTP 503 Service Unavailable', 'getaddrinfo ENOTFOUND api.example.com', "The user doesn't want to proceed with this tool use"])('knows %s is noise', text => {
+  it.each(['API rate limit exceeded', 'Request failed with status code 429', 'API Error: 529 {"type":"overloaded_error"}', 'HTTP 403: You have exceeded a secondary rate limit', 'npm error code ETIMEDOUT', "fatal: unable to access 'https://x/r.git/': The requested URL returned error: 503", 'Exit code 1\ngh: API rate limit exceeded for user ID 1.', 'API Error: 429 {"type":"rate_limit_error"}', 'Error: connect ETIMEDOUT 10.0.0.1:443', 'HTTP 503 Service Unavailable', 'getaddrinfo ENOTFOUND api.example.com', "The user doesn't want to proceed with this tool use"])('knows %s is noise', text => {
     expect(isNoiseError(text)).toBe(true);
   });
 
   it.each(['exit 1: scripts/deploy.sh: No such file', 'TypeError at app.ts:503', 'connect ECONNREFUSED 127.0.0.1:5432',
     'Cannot find module ./rateLimiter.js', 'FAIL src/rate-limit.test.ts', '3 tests failed; 1 ETIMEDOUT waiting for server',
-    'status code 503 from my own app under test', 'error: 504 lines changed', 'Exit code 1\nFAIL a.test.ts\n  Error: ETIMEDOUT'])('keeps %s as an error', text => {
+    'status code 503 from my own app under test', 'Exit code 1\nError: connect ETIMEDOUT 127.0.0.1:5432', 'connect ETIMEDOUT localhost:3000', 'error: 504 lines changed', 'Exit code 1\nFAIL a.test.ts\n  Error: ETIMEDOUT'])('keeps %s as an error', text => {
     expect(isNoiseError(text)).toBe(false);
   });
 });

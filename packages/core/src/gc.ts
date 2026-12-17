@@ -16,8 +16,14 @@ export interface GcResult {
 async function pruneCorrections(telemetryDir: string, maxAgeDays: number): Promise<void> {
   const path = join(telemetryDir, 'corrections.jsonl');
   const oldest = new Date(Date.now() - maxAgeDays * 24 * 60 * 60 * 1000).toISOString();
-  if (!(await readCorrections(telemetryDir)).some(c => c.at < oldest)) return;
   const aside = `${path}.gc`;
+  // Rows stranded by an interrupted cleanup go back first.
+  const present = new Set((await readCorrections(telemetryDir)).map(c => JSON.stringify(c)));
+  for (const correction of await readJsonl<Correction>(aside)) {
+    if (!present.has(JSON.stringify(correction))) await appendJsonl(path, correction);
+  }
+  await rm(aside, { force: true });
+  if (!(await readCorrections(telemetryDir)).some(c => c.at < oldest)) return;
   await rename(path, aside);
   for (const correction of await readJsonl<Correction>(aside)) {
     if (correction.at >= oldest) await appendJsonl(path, correction);

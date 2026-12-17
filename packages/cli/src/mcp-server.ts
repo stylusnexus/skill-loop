@@ -65,10 +65,16 @@ function hookSettingsJson(): string {
     [name, [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: claudeHookCommand(event) }] }]])) });
 }
 
-const server = new McpServer({
-  name: 'skill-loop',
-  version: '0.1.0',
-});
+const server = new McpServer(
+  {
+    name: 'skill-loop',
+    version: '0.1.0',
+  },
+  {
+    instructions:
+      'skill-loop tracks whether the user\'s skills work. Whenever the user says the output of a skill was wrong, or asks you to redo or fix it, call skill_loop_log with skillName and correction (their words) before you continue. Do this even if no tool failed, and even if you also save the preference elsewhere. Do not log thanks or requests for new additions.',
+  }
+);
 
 function getProjectRoot(): string {
   return process.env.SKILL_LOOP_PROJECT_ROOT || process.cwd();
@@ -632,7 +638,8 @@ server.registerTool(
         return { content: [{ type: 'text' as const, text: `No installed skill is named "${skillName}".` }], isError: true };
       }
       await recordCorrection(telemetryDir, name, correction);
-      if (!outcome) return { content: [{ type: 'text' as const, text: `Recorded a correction for "${name}"` }] };
+      // Only registered skills have runs. Saying "error" here would make the agent save it again.
+      if (!outcome || !skill) return { content: [{ type: 'text' as const, text: `Recorded a correction for "${name}"` }] };
     }
 
     if (!skill) {

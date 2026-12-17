@@ -149,3 +149,27 @@ One try per case. This does not measure how often agent fixes pass in general.
 - A failed tool marks the skill that started last as failed, even if the model
   then recovers, or the tool was not part of the skill.
 - A reply that you interrupt is logged as `unknown`.
+
+## Corrections in live sessions (2026-12-17)
+
+Question: when a user corrects a skill's output without naming skill-loop, does
+the agent record it?
+
+Setup: `claude -p` in a scratch project with one skill and only the skill-loop MCP
+server. Turn 1 used the skill. Turn 2 was the follow-up. User settings were not
+loaded. Models: Sonnet 5.5 and Haiku 5.5.
+
+| Follow-up | Correction? | Recorded |
+|---|---|---|
+| Wrong date format | yes | 6 of 6 |
+| "These read like commit messages" | yes | 6 of 6 |
+| "Redo it, the breaking change goes first" | yes | 6 of 6 |
+| "Now also add this change" | no | 0 of 6 |
+| "Perfect, thanks" | no | 0 of 6 |
+
+Before the server had startup instructions, a first run recorded 0 of 6
+corrections. Claude Code showed only the tool's name until it was loaded, so the
+agent did not read "record corrections" in the tool description.
+
+Not tested: long sessions, several skills in one session, other agents, and
+sessions where many other tools and instructions compete.

@@ -198,7 +198,7 @@ export async function usageReport(options: {
   };
   const runs = await readJsonl<SkillRun>(join(telemetryDir, 'runs.jsonl'));
   const errors = countByName(runs
-    .filter(r => r.outcome === 'failure' && !isNoiseError(r.errorDetail ?? ''))
+    .filter(r => r.outcome === 'failure' && r.errorDetail && !isNoiseError(r.errorDetail))
     .map(r => ({ skillId: r.skillId, at: r.timestamp })));
   const corrected = new Map<string, number>();
   for (const correction of await readCorrections(telemetryDir)) {

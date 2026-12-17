@@ -17,11 +17,17 @@ describe('recording a correction over MCP', () => {
     const client = new Client({ name: 't', version: '1' });
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [server], env: { ...process.env as Record<string, string>, HOME: join(dir, 'home'), SKILL_LOOP_PROJECT_ROOT: dir } }));
     await client.callTool({ name: 'skill_loop_log', arguments: { skillName: 'deploy', correction: 'wrong region' } });
+    // Tool descriptions may be hidden until a tool is loaded. These are always shown.
+    expect(client.getInstructions()).toContain('skill_loop_log');
     const unknown = await client.callTool({ name: 'skill_loop_log', arguments: { skillName: 'nope', correction: 'x' } });
     expect(unknown.isError).toBe(true);
+    await mkdir(join(dir, '.claude/skills/extra'), { recursive: true });
+    await writeFile(join(dir, '.claude/skills/extra/SKILL.md'), '---\nname: extra\n---\n');
+    const unregistered = await client.callTool({ name: 'skill_loop_log', arguments: { skillName: 'extra', correction: 'x', outcome: 'failure' } });
+    expect(unregistered.isError).toBeFalsy();
     const report = await client.callTool({ name: 'skill_loop_usage', arguments: {} });
     await client.close();
-    expect((report.structuredContent as any).skills[0]).toMatchObject({ name: 'deploy', corrections: 1, toolErrors: 0 });
+    expect((report.structuredContent as any).skills.find((s: any) => s.name === 'deploy')).toMatchObject({ name: 'deploy', corrections: 1, toolErrors: 0 });
     await expect(readFile(join(dir, '.skill-telemetry/runs.jsonl'))).rejects.toThrow();
     const again = new Client({ name: 't', version: '1' });
     await again.connect(new StdioClientTransport({ command: process.execPath, args: [server], env: { ...process.env as Record<string, string>, HOME: join(dir, 'home'), SKILL_LOOP_PROJECT_ROOT: dir } }));
