@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ## [Unreleased]
 
 ### Added
+- A process diagram, a data model diagram and a test record in `docs/`.
 - Paired replay: `evaluate` and `replay` run the old and new skill on fixed test cases and compare pass rates.
 - Failed and partial runs keep your request (`input` in `runs.jsonl`, up to 16,000 characters) so you can write test cases from it. It stays on your machine and is never synced.
 - `thresholds.minFailedRuns` (default 3): with fewer failed runs, `evaluate` reports not enough data.

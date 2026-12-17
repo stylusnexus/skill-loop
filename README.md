@@ -10,13 +10,66 @@ SKILL --> RUN --> OBSERVE --> INSPECT --> FIX
   +---------------------------------------+
 ```
 
+## What it is
+
+A *skill* is a text file of instructions that an AI coding tool follows, such as
+"how we deploy" or "how we review a pull request". In practice it is a written
+procedure that an AI carries out.
+
+Procedures go out of date. A script moves, a setting is now required, or a step
+stops working. The AI keeps following the old text, and often nobody notices that
+the same step fails again and again.
+
+**skill-loop** records how each skill performs, shows which ones are failing or
+out of date, proposes a change to the file, and can test that change before you
+accept it. It is a command-line tool and an MCP server. Its records stay on your
+machine.
+
+## Why it helps: process improvement
+
+skill-loop applies the Plan-Do-Check-Act cycle to the procedures your AI follows.
+
+| Step | What skill-loop does | What you get |
+|---|---|---|
+| Do | Logs each skill run and any failed tool | A record instead of a memory |
+| Check | Flags high failure rates, missing files and unused skills | A short list of what to fix first |
+| Plan | Proposes a change, based on the failed runs | A concrete edit to review |
+| Act | Tests the old and new skill on the same cases, or applies the change with a backup | A verdict you can trace, and an undo |
+
+It is useful when:
+
+- A team shares skills, and one person's broken step affects everyone.
+- The code changes faster than the instructions that describe it.
+- You want evidence that an edit to a skill helped, not an impression.
+
+It is less useful for a skill that you run rarely. `evaluate` needs at least 3
+failed runs before it gives a verdict.
+
+## How it works, in pictures
+
+![The skill-loop cycle: log, inspect, propose, test, accept or reject](docs/processes/skill-loop-cycle.png)
+
+- [Process diagram and its notes](docs/processes/README.md)
+- [Data model: what is stored, and how it relates](docs/erd/README.md)
+
 ## What it does
 
-1. **Observe** -- Automatically detects and logs skill usage via tiered confidence scoring -- no explicit logging required
-2. **Inspect** -- Detects failure patterns, staleness (dead file references), content drift, routing errors, and usage trends
-3. **Amend** -- Proposes targeted SKILL.md patches grounded in evidence from past runs
-4. **Evaluate** -- Measures exact baseline/candidate definitions on frozen fixtures with an explicitly selected runner. It needs at least 3 failed runs, which keep your request so you can write the test cases. Run `skill-loop init` to install the hooks that record them
-5. **Apply/Rollback** -- Applies the fixes you choose, backs up the original files, and restores them on request
+1. **Observe**: Logs skill runs through Claude Code hooks, or when a tool or person reports them. A failed run keeps your request.
+2. **Inspect**: Finds failure patterns, missing file references, content drift, routing errors and usage trends.
+3. **Amend**: Proposes targeted `SKILL.md` changes based on past runs.
+4. **Evaluate**: Runs the old and new skill on fixed test cases, with a runner and model that you choose.
+5. **Apply or roll back**: Applies the changes you choose, backs up the original files and restores them on request.
+
+## What it does not do
+
+- It does not judge the quality of an answer. Automatic logging sees failed tools, not wrong results.
+- It does not write your test cases. You supply each expected result.
+- It does not include a runner for a real model. See [replay](docs/replay.md).
+- It does not merge or publish anything.
+
+See the [test record](docs/testing.md) for what is proven and what is not. The
+failure capture and replay described here are in version 0.4.0, which is not yet
+on npm.
 
 ## Packages
 
