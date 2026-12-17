@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
-import { join, relative, resolve } from 'node:path';
+import { mkdir, mkdtemp, readdir, readFile, rename, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { readJson, readJsonl } from './storage.js';
 import type { SkillRun, SkillRegistry } from './types.js';
 
@@ -11,6 +12,56 @@ export interface FixtureResult {
   suitePath: string;
   workspaceDir: string;
   task: string;
+}
+
+function isInside(dir: string, path: string): boolean {
+  return path === dir || path.startsWith(dir + sep);
+}
+
+/** A copy of the project inside the project would be picked up by its own tools. */
+async function assertSafeOutDir(projectRoot: string, telemetryDir: string, out: string): Promise<void> {
+  const fromRoot = relative(projectRoot, out);
+  if (fromRoot.startsWith('..') || isAbsolute(fromRoot) || isInside(resolve(telemetryDir), out)) return;
+  try {
+    await exec('git', ['check-ignore', '--quiet', '--', `${fromRoot || '.'}/`], { cwd: projectRoot });
+  } catch {
+    throw new Error(`Add "${fromRoot}" to .gitignore first, or use a folder outside the project.`);
+  }
+}
+
+/**
+ * Writes the snapshot's files without applying .gitattributes export rules.
+ * Symlinks and submodules are left out: a link could point at real files.
+ */
+async function checkoutSnapshot(
+  projectRoot: string,
+  snapshot: string,
+  include: string[],
+  workspaceDir: string,
+  skip: (path: string) => boolean,
+): Promise<void> {
+  const temp = await mkdtemp(join(tmpdir(), 'skill-loop-checkout-'));
+  const options = { cwd: projectRoot, env: { ...process.env, GIT_INDEX_FILE: join(temp, 'index') }, maxBuffer: 64 * 1024 * 1024 };
+  try {
+    await exec('git', ['read-tree', snapshot], options);
+    const { stdout } = await exec('git', ['ls-files', '--stage', '-z', '--', ...include], options);
+    const paths = stdout.split('\0').filter(Boolean)
+      .filter(line => line.startsWith('100'))
+      .map(line => line.slice(line.indexOf('\t') + 1))
+      .filter(path => !skip(path));
+    const prefix = (await exec('git', ['rev-parse', '--show-prefix'], options)).stdout.trim();
+    for (let i = 0; i < paths.length; i += 200) {
+      // --prefix gets paths from the repository root, so a project folder keeps its own name out.
+      await exec('git', ['checkout-index', '--force', `--prefix=${workspaceDir}${sep}`, '--', ...paths.slice(i, i + 200)], options);
+    }
+    if (prefix) {
+      const nested = join(workspaceDir, prefix);
+      for (const entry of await readdir(nested)) await rename(join(nested, entry), join(workspaceDir, entry));
+      await rm(join(workspaceDir, prefix.split('/')[0]), { recursive: true, force: true });
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -32,22 +83,16 @@ export async function createFixture(
   if (!run.snapshot) throw new Error('This run saved no file snapshot. The project was not a git repository.');
 
   const out = resolve(projectRoot, outDir);
+  await assertSafeOutDir(projectRoot, telemetryDir, out);
   const name = `run-${run.id.slice(0, 8)}`;
   const workspaceDir = join(out, name);
   await mkdir(workspaceDir, { recursive: true });
-  const archive = join(out, `${name}.tar`);
-  try {
-    await exec('git', ['archive', '--format=tar', `--output=${archive}`, run.snapshot, '--', ...include], { cwd: projectRoot });
-    await exec('tar', ['-xf', archive, '-C', workspaceDir]);
-  } finally {
-    await rm(archive, { force: true });
-  }
 
   // Replay supplies the skill file itself, and never copies telemetry.
   const registry = await readJson<SkillRegistry>(join(telemetryDir, 'registry.json'));
   const skillPath = registry?.skills.find(s => s.id === run.skillId)?.filePath;
-  if (skillPath) await rm(join(workspaceDir, skillPath), { force: true });
-  await rm(join(workspaceDir, relative(projectRoot, telemetryDir)), { recursive: true, force: true });
+  await checkoutSnapshot(projectRoot, run.snapshot, include, workspaceDir, path =>
+    path === skillPath || isInside(relative(projectRoot, telemetryDir), path));
 
   const task = run.context?.length
     ? `Earlier requests in this conversation:\n${run.context.map(c => `- ${c}`).join('\n')}\n\nRequest:\n${run.input}`

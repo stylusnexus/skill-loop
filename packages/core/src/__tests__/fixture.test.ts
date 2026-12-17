@@ -48,7 +48,7 @@ describe('failed run to test case', () => {
 
     const [run] = await readJsonl<SkillRun>(join(telemetry, 'runs.jsonl'));
     expect(run.context).toEqual(['we will deploy to staging']);
-    const result = await createFixture(dir, telemetry, run.id.slice(0, 8), 'fx');
+    const result = await createFixture(dir, telemetry, run.id.slice(0, 8), '.skill-telemetry/fixtures');
     expect(await readFile(join(result.workspaceDir, 'VERSION'), 'utf8')).toBe('2\n');
     expect(await readFile(join(result.workspaceDir, 'new.txt'), 'utf8')).toBe('not committed\n');
     await expect(access(join(result.workspaceDir, '.skill-telemetry'))).rejects.toThrow();

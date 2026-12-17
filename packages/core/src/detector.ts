@@ -549,8 +549,8 @@ export class DetectionPipeline {
     const previous = await readTurn(this.telemetryDir, sessionId);
     const turn: Turn = {
       prompt: prepareInput(prompt),
-      history: previous ? [...previous.history, previous.prompt].slice(-MAX_HISTORY) : [],
-      snapshot: await snapshotWorkspace(this.projectRoot),
+      history: previous ? [...(previous.history ?? []), previous.prompt].slice(-MAX_HISTORY) : [],
+      snapshot: await snapshotWorkspace(this.projectRoot, this.telemetryDir),
       active: true,
     };
     await writeJsonAtomic(turnPath(this.telemetryDir, sessionId), turn);

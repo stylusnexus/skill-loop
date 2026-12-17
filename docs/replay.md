@@ -51,10 +51,11 @@ proposal unchanged. `replay` has no such minimum.
 ## Test cases from failed runs
 
 ```sh
-skill-loop fixture <run-id> --out fixtures
+skill-loop fixture <run-id>
 ```
 
-This writes one test case from a failed run that the Claude Code hooks logged:
+This writes one test case to `.skill-telemetry/fixtures/`, from a failed run that
+the Claude Code hooks logged:
 
 - `task`: up to 5 earlier requests from the same session, then the request.
 - `workspace`: the files as they were when you sent the request, including new
@@ -62,8 +63,12 @@ This writes one test case from a failed run that the Claude Code hooks logged:
 - `oracle`: a placeholder. Replace it with the expected result. Until you do,
   replay gives no verdict.
 
-The project must be a git repository. Use `--include <path>` (repeatable) if the
-project is over the replay limit of 500 files or 10 MB.
+The project must be a git repository. Symlinks and submodules are left out. Use
+`--include <path>` (repeatable) if the project is over the replay limit of 500
+files or 10 MB. `--out <dir>` must be outside the project or ignored by git.
+
+No snapshot is taken when more than 500 files or 10 MB are changed or new.
+`skill-loop gc` deletes the snapshots of the runs it prunes.
 
 State outside the files is not saved. The snapshot is a git commit under
 `refs/skill-loop/`. It stays on your machine unless you push all refs, for

@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import type { SkillRun, RunsIndex, SkillLoopConfig } from './types.js';
+import { dropSnapshot } from './snapshot.js';
 import { readJsonl, writeJsonAtomic } from './storage.js';
 
 export interface GcResult {
@@ -29,6 +30,11 @@ export async function gc(telemetryDir: string, config: SkillLoopConfig): Promise
 
   const retained = allRuns.filter(r => new Date(r.timestamp) >= cutoff);
   const pruned = runsBefore - retained.length;
+
+  // Drop the file snapshots of pruned runs, so git can delete them.
+  for (const run of allRuns) {
+    if (run.snapshot && !retained.includes(run)) await dropSnapshot(telemetryDir, run.id);
+  }
 
   // Rewrite runs.jsonl with only retained runs
   const runsContent = retained.map(r => JSON.stringify(r)).join('\n') + (retained.length > 0 ? '\n' : '');
