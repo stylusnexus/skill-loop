@@ -60,6 +60,12 @@ failed runs before it gives a verdict.
 4. **Evaluate**: Runs the old and new skill on fixed test cases, with a runner and model that you choose.
 5. **Apply or roll back**: Applies the changes you choose, backs up the original files and restores them on request.
 
+## Privacy
+
+When a skill run fails, skill-loop keeps a local copy of your project files so the
+failure can be rerun. It skips common secret files. Read [SECURITY.md](SECURITY.md)
+for the list and the limits.
+
 ## What it does not do
 
 - Its proposed changes are simple templates, not written by a model. In our tests,

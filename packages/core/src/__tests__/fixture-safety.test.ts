@@ -83,6 +83,22 @@ describe('test case safety', () => {
     expect(await snapshotWorkspace(dir, telemetry)).toBeUndefined();
   });
 
+  it('leaves secret files out of the snapshot, new or tracked', async () => {
+    await mkdir(join(dir, 'cfg'));
+    await writeFile(join(dir, 'cfg/server.pem'), 'old\n');
+    git('add', '-A');
+    git('commit', '-qm', 'tracked');
+    await writeFile(join(dir, 'cfg/server.pem'), 'new\n');
+    for (const name of ['.env', 'cfg/.env.local', 'id_rsa', '.npmrc', 'credentials.json', 'secrets.yaml']) {
+      await writeFile(join(dir, name), `TOKEN-${name}\n`);
+    }
+    await writeFile(join(dir, 'secrets.ts'), 'code\n');
+    const snapshot = await snapshotWorkspace(dir, telemetry);
+    expect(git('ls-tree', '-r', '--name-only', snapshot!).split('\n').sort()).toEqual(['a.txt', 'secrets.ts']);
+    const blob = execFileSync('git', ['hash-object', '--stdin'], { cwd: dir, input: 'TOKEN-.env\n' }).toString().trim();
+    expect(() => git('cat-file', '-e', blob)).toThrow();
+  });
+
   it('deletes the snapshot ref when the run is pruned', async () => {
     const { tel, snapshot } = await failedRun(dir, 'none.md', '2020-01-01T00:00:00.000Z');
     await keepSnapshot(dir, 'abcdef12-run', snapshot!);

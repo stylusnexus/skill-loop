@@ -70,6 +70,9 @@ files or 10 MB. `--out <dir>` must be outside the project or ignored by git.
 No snapshot is taken when more than 500 files or 10 MB are changed or new.
 `skill-loop gc` deletes the snapshots of the runs it prunes.
 
+Files whose names usually mean secrets, such as `.env`, `*.pem` and
+`credentials.json`, are left out. See [SECURITY.md](../SECURITY.md).
+
 State outside the files is not saved. The snapshot is a git commit under
 `refs/skill-loop/`. It stays on your machine unless you push all refs, for
 example with `git push --mirror`. It can contain secrets from files that git does

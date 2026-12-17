@@ -10,6 +10,15 @@ const run = promisify(execFile);
 const MAX_CHANGED_FILES = 500;
 const MAX_CHANGED_BYTES = 10 * 1024 * 1024;
 
+// Files that usually hold secrets. Matching is by name only. See SECURITY.md.
+const SECRET_FILES = [
+  '.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', '*.jks', '*.keystore',
+  'id_rsa*', 'id_dsa*', 'id_ecdsa*', 'id_ed25519*',
+  '.npmrc', '.netrc', '.pypirc', '.git-credentials',
+  'credentials', 'credentials.*', 'secrets.json', 'secrets.yml', 'secrets.yaml', 'secrets.toml', 'secrets.env',
+  'service-account*.json', '*recovery-codes*', '.aws/**', '.ssh/**',
+];
+
 async function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
   const { stdout } = await run('git', args, { cwd, env: { ...process.env, ...env }, timeout: 5000 });
   return stdout.trim();
@@ -32,7 +41,11 @@ export async function snapshotWorkspace(projectRoot: string, telemetryDir: strin
       GIT_AUTHOR_NAME: 'skill-loop', GIT_AUTHOR_EMAIL: 'skill-loop@localhost',
       GIT_COMMITTER_NAME: 'skill-loop', GIT_COMMITTER_EMAIL: 'skill-loop@localhost',
     };
-    await git(projectRoot, ['add', '-A'], env);
+    // Excluded from `add` so new secrets are never written to .git, then removed
+    // from the copied index because git may already track some.
+    await git(projectRoot, ['add', '-A', '--', '.', ...SECRET_FILES.map(f => `:(exclude,icase,glob)**/${f}`)], env);
+    await git(projectRoot, ['rm', '-r', '--cached', '--quiet', '--ignore-unmatch', '--',
+      ...SECRET_FILES.map(f => `:(icase,glob)**/${f}`)], env);
     await git(projectRoot, ['rm', '-r', '--cached', '--quiet', '--ignore-unmatch', '--', relative(projectRoot, telemetryDir)], env);
     const tree = await git(projectRoot, ['write-tree'], env);
     return await git(projectRoot, ['commit-tree', tree, '-m', 'skill-loop snapshot'], env);
