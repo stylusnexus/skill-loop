@@ -556,21 +556,24 @@ export class DetectionPipeline {
     await writeJsonAtomic(turnPath(this.telemetryDir, sessionId), turn);
   }
 
-  /** The reply ended. Commits every run opened in this session. */
-  async handleStopEvent(sessionId: string, cleanOutcome: RunOutcome = 'success'): Promise<void> {
-    if (!this.config.enabled) return;
+  /** The reply ended. Commits every run opened in this session. Returns the skills that failed. */
+  async handleStopEvent(sessionId: string, cleanOutcome: RunOutcome = 'success'): Promise<string[]> {
+    if (!this.config.enabled) return [];
+    const failed: string[] = [];
 
     for (const run of await openRuns(this.telemetryDir, sessionId)) {
       const { errorDetail } = run.session;
       const outcome = errorDetail ? 'failure' : cleanOutcome;
       await commitSession(this.telemetryDir, run.session, outcome, errorDetail);
-      if (outcome === 'failure' && run.session.snapshot) {
-        await keepSnapshot(this.projectRoot, run.session.runId, run.session.snapshot);
+      if (outcome === 'failure') {
+        failed.push(run.session.skillId);
+        if (run.session.snapshot) await keepSnapshot(this.projectRoot, run.session.runId, run.session.snapshot);
       }
       await deleteRun(run);
     }
     const turn = await readTurn(this.telemetryDir, sessionId);
     if (turn) await writeJsonAtomic(turnPath(this.telemetryDir, sessionId), { ...turn, active: false });
+    return failed;
   }
 
   private collectSignals(event: PreEvent, registry: SkillRegistry): DetectionSignal[] {

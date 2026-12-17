@@ -68,8 +68,10 @@ for the list and the limits.
 
 ## What it does not do
 
-- Its proposed changes are simple templates, not written by a model. In our tests,
-  none passed replay. Treat them as a starting point.
+- The changes from `skill-loop amend` are simple templates. In our tests, none
+  passed replay. Ask your agent to draft a fix instead: it reads the failures with
+  `skill_loop_failures` and saves its version with `skill_loop_propose`, after you
+  say yes.
 - It does not judge the quality of an answer. Automatic logging sees failed tools, not wrong results.
 - It does not write expected results. `skill-loop fixture` builds a test case from
   a failed run, and you say what the right result is.

@@ -78,6 +78,19 @@ State outside the files is not saved. The snapshot is a git commit under
 example with `git push --mirror`. It can contain secrets from files that git does
 not ignore.
 
+## Fixes written by your agent
+
+After a skill has 3 failed runs, the Claude Code Stop hook tells you and asks
+whether you want a fix. Nothing is drafted until you say so.
+
+1. `skill_loop_failures` asks you first, in clients that support MCP elicitation.
+   In other clients the agent is told to ask. Then it returns the skill file and
+   its failed runs.
+2. Your agent writes a new skill file.
+3. `skill_loop_propose` commits it on a separate branch. The frontmatter must not
+   change.
+4. Measure it with `skill_loop_evaluate`. You decide whether to merge.
+
 ## Fixture suite
 
 A fixture directory contains `suite.json`:
