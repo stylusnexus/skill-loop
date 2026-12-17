@@ -1,9 +1,10 @@
 import { readFile, writeFile, mkdir, copyFile, stat, readdir, unlink } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative, resolve, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createUnifiedDiff } from './diff.js';
+import { scrubCredentials } from './run-input.js';
 import { sha256 } from './replay.js';
 import { appendAmendmentRecord } from './evaluator.js';
 import type {
@@ -80,6 +81,19 @@ export interface AmendResult {
   proposals: AmendmentProposal[];
   applied: Amendment[];
   skipped: string[];
+}
+
+const MAX_PROPOSAL_BYTES = 100_000;
+
+export interface FailureData {
+  skillName: string;
+  skillPath: string;
+  content: string;
+  failures: { runId: string; timestamp: string; request: string; earlierRequests: string[]; error: string }[];
+}
+
+function frontmatterOf(content: string): string {
+  return /^---\r?\n[\s\S]*?\r?\n---/.exec(content)?.[0] ?? '';
 }
 
 export class Amender {
@@ -471,6 +485,70 @@ export class Amender {
       evidenceSummary,
       createdAt: new Date().toISOString(),
     };
+  }
+
+  // ─── Fixes written by the agent ─────────────────────────────────
+
+  /** The skill and its failed runs, for an agent that writes the fix. */
+  async failureData(skillName: string): Promise<FailureData> {
+    const { skill, content, failures } = await this.loadFailures(skillName);
+    return {
+      skillName: skill.name,
+      skillPath: skill.filePath,
+      content,
+      failures: failures.map(r => ({
+        runId: r.id,
+        timestamp: r.timestamp,
+        request: r.input ?? r.taskContext ?? '',
+        earlierRequests: r.context ?? [],
+        error: r.errorDetail ?? '',
+      })),
+    };
+  }
+
+  /** Commits a new skill file on its own branch. Replay or a person decides on it. */
+  async propose(skillName: string, newContent: string, reason: string): Promise<Amendment> {
+    const { skill, content, failures, runs } = await this.loadFailures(skillName);
+    if (failures.length === 0) throw new Error(`${skillName} has no failed runs to fix`);
+    if (newContent === content) throw new Error('The new content has no change');
+    if (frontmatterOf(newContent) !== frontmatterOf(content)) {
+      throw new Error('The frontmatter must stay the same. It controls when the skill runs and which tools it may use.');
+    }
+    if (Buffer.byteLength(newContent) > MAX_PROPOSAL_BYTES) throw new Error('The new content is too large');
+    const { stdout } = await execFileAsync('git', ['status', '--porcelain'], { cwd: this.projectRoot });
+    if (stdout.trim()) throw new Error('Commit or stash your uncommitted changes first');
+
+    const skillRuns = runs.filter(r => r.skillId === skill.id).slice(-50);
+    const amendment = await this.applyOnBranch({
+      id: `prop-${randomUUID().slice(0, 8)}`,
+      skillId: skill.id,
+      skillName: skill.name,
+      skillPath: skill.filePath,
+      changeType: 'instruction',
+      reason: scrubCredentials(reason).slice(0, 500),
+      severity: 'medium',
+      originalContent: content,
+      proposedContent: newContent,
+      diff: createUnifiedDiff(content, newContent, skill.filePath),
+      diffSummary: 'New version written by the agent',
+      evidence: failures.map(r => r.id),
+      evidenceSummary: { failureRate: failures.length / skillRuns.length, sampleSize: skillRuns.length, timeWindowDays: 30 },
+      createdAt: new Date().toISOString(),
+    }, skill);
+    if (!amendment) throw new Error('Could not create the amendment branch. Check that a branch is checked out.');
+    return amendment;
+  }
+
+  private async loadFailures(skillName: string) {
+    const registry = await readJson<SkillRegistry>(join(this.telemetryDir, 'registry.json'));
+    const skill = registry?.skills.find(s => s.name === skillName);
+    if (!skill) throw new Error(`No skill named ${skillName}. Run a scan first.`);
+    const fromRoot = relative(this.projectRoot, resolve(this.projectRoot, skill.filePath));
+    if (fromRoot.startsWith('..') || isAbsolute(fromRoot)) throw new Error(`${skillName} is outside this project`);
+    const content = await readFile(join(this.projectRoot, skill.filePath), 'utf-8');
+    const runs = await readJsonl<SkillRun>(join(this.telemetryDir, 'runs.jsonl'));
+    const failures = runs.filter(r => r.skillId === skill.id && r.outcome === 'failure').slice(-10);
+    return { skill, content, failures, runs };
   }
 
   // ─── Branch-based apply (legacy) ────────────────────────────────
