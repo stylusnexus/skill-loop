@@ -12,6 +12,7 @@ import {
   replaySkillPair,
   loadConfig,
   inputForOutcome,
+  scrubCredentials,
   readJson,
   readJsonl,
   listSessions,
@@ -130,8 +131,9 @@ server.registerTool(
         lines.push(`  ${hookSettingsJson()}`);
         lines.push('Or run `npx skill-loop init` interactively to set this up.');
       } else if (hookStatus === 'outdated') {
-        lines.push('', 'Auto-detection hooks use the old "Skill" matcher. Update matcher to ".*" in .claude/settings.json for full auto-detection.');
-        lines.push('Or run `npx skill-loop init` to upgrade automatically.');
+        lines.push('', 'Auto-detection hooks are out of date, so some runs and failures are not logged.');
+        lines.push('Run `npx skill-loop init`, or set .claude/settings.json hooks to:');
+        lines.push(`  ${hookSettingsJson()}`);
       }
 
       return { content: [{ type: 'text' as const, text: lines.join('\n') }] };
@@ -630,12 +632,12 @@ server.registerTool(
       skillVersion: skill.version,
       timestamp: new Date().toISOString(),
       platform: 'cli',
-      taskContext: (taskContext ?? 'logged via MCP').slice(0, 200),
+      taskContext: scrubCredentials(taskContext ?? 'logged via MCP').slice(0, 200),
       input: inputForOutcome(outcome as RunOutcome, taskContext),
       taskTags: [],
       outcome: outcome as RunOutcome,
       errorType: errorDetail ? 'runtime_error' : undefined,
-      errorDetail: errorDetail?.slice(0, 500),
+      errorDetail: errorDetail && scrubCredentials(errorDetail).slice(0, 500),
       durationMs: -1,
     };
 
@@ -705,7 +707,8 @@ server.registerTool(
       lines.push(`  ${hookSettingsJson()}`);
       lines.push('Or run `npx skill-loop init` interactively to set this up.');
     } else if (hookStatus === 'outdated') {
-      lines.push('', 'Hooks detected but using old "Skill" matcher. Update to ".*" for full auto-detection.');
+      lines.push('', 'Auto-detection hooks are out of date. Run `npx skill-loop init`, or set them to:');
+      lines.push(`  ${hookSettingsJson()}`);
     } else {
       lines.push('', 'Auto-detection hooks are configured.');
     }

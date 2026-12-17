@@ -54,8 +54,8 @@ Failed and partial runs keep their input in the `input` field of
 `.skill-telemetry/runs.jsonl`. Copy it into a fixture's `task` and write the
 expected result yourself. With all the Claude Code hooks installed, this is
 the request you typed. It does not include earlier messages or the state of your
-files, so add those to the fixture yourself. A run is marked failed if any tool
-failed during the reply. The file stays on your
+files, so add those to the fixture yourself. A failed tool
+marks the latest skill run as failed. The file stays on your
 machine. It can contain secrets that you typed, so read it before you share it.
 
 ## Fixture suite

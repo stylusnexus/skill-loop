@@ -24,6 +24,6 @@ export { DetectionPipeline, scoreDetection, listSessions, computeDetectionStats,
 export type { PreEvent, PostEvent, DetectionStats } from './detector.js';
 export { preHook, postHook, claudeHookCommand, CLAUDE_HOOKS } from './adapters/claude/index.js';
 export type { ClaudeHookEvent } from './adapters/claude/index.js';
-export { inputForOutcome } from './run-input.js';
+export { inputForOutcome, scrubCredentials } from './run-input.js';
 export { logSkillRun } from './adapters/log-skill-run.js';
 export type { LogSkillRunOptions } from './adapters/log-skill-run.js';

@@ -2,7 +2,8 @@ import { readFile, writeFile, rename, appendFile, mkdir } from 'node:fs/promises
 import { dirname } from 'node:path';
 
 export async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
-  const tmpPath = `${filePath}.tmp`;
+  // Unique per process: parallel hooks write the same file.
+  const tmpPath = `${filePath}.${process.pid}.tmp`;
   await mkdir(dirname(filePath), { recursive: true });
   await writeFile(tmpPath, JSON.stringify(data, null, 2) + '\n', 'utf-8');
   await rename(tmpPath, filePath);

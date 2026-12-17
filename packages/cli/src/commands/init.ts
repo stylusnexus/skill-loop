@@ -119,10 +119,15 @@ async function offerHookSetup(projectRoot: string): Promise<void> {
   try {
     const raw = await readFile(settingsPath, 'utf-8');
     settings = JSON.parse(raw);
-  } catch {
-    // No settings file yet
+  } catch (e: any) {
+    // Never overwrite a file we cannot read or parse.
+    if (e.code !== 'ENOENT') {
+      console.log(`\nCannot read .claude/settings.json (${e.message}). Left it unchanged.`);
+      return;
+    }
   }
 
+  let changed = false;
   const hooks = settings.hooks ?? {};
   const isOurs = (h: any) =>
     h.command?.includes('skill-loop-claude') ||
@@ -141,7 +146,10 @@ async function offerHookSetup(projectRoot: string): Promise<void> {
     console.log('\nThese hook commands differ from the current skill-loop hook command:');
     for (const { from, to } of changes) console.log(`  - ${from}\n  + ${to}`);
     const answer = await ask('Update them to use an installed skill-loop-claude when available? [Y/n] ');
-    if (answer.toLowerCase() !== 'n') settings = upgraded;
+    if (answer.toLowerCase() !== 'n') {
+      settings = upgraded;
+      changed = true;
+    }
   }
 
   if (missing.length > 0) {
@@ -149,6 +157,7 @@ async function offerHookSetup(projectRoot: string): Promise<void> {
     console.log('These hooks log skill runs and failed tools. A failed run keeps your request, stored locally.');
     const answer = await ask('Add them to .claude/settings.json? [Y/n] ');
     if (answer.toLowerCase() !== 'n') {
+      changed = true;
       settings.hooks ??= {};
       for (const { name, event, matcher } of missing) {
         settings.hooks[name] ??= [];
@@ -160,6 +169,10 @@ async function offerHookSetup(projectRoot: string): Promise<void> {
     }
   }
 
+  if (!changed) {
+    console.log('Left .claude/settings.json unchanged.');
+    return;
+  }
   await mkdir(join(projectRoot, '.claude'), { recursive: true });
   await writeFile(settingsPath, JSON.stringify(settings, null, 2) + '\n');
   console.log('Saved .claude/settings.json');

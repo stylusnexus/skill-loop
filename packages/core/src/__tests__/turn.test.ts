@@ -55,6 +55,25 @@ describe('turn-scoped runs', () => {
     expect((await runs())[0].outcome).toBe('success');
   });
 
+  it('keeps an error when parallel tool results arrive together', async () => {
+    const ok = { tool_name: 'Read', session_id: 's1' };
+    await Promise.all([pipeline.handlePostEvent(ok), fail(), pipeline.handlePostEvent(ok), pipeline.handlePostEvent(ok)].map((p) => p.catch(() => {})));
+    await pipeline.handleStopEvent('s1');
+    expect((await runs()).map((r) => r.outcome)).toEqual(['failure']);
+  });
+
+  it('opens one run when two hooks detect the same skill at once', async () => {
+    await pipeline.handleStopEvent('s1');
+    await Promise.all([pipeline.handlePreEvent(skillCall), pipeline.handlePreEvent(skillCall)]);
+    await pipeline.handleStopEvent('s1');
+    expect(await runs()).toHaveLength(2);
+  });
+
+  it('logs an interrupted reply as unknown', async () => {
+    await pipeline.handlePromptEvent('s1', 'no, do it differently');
+    expect((await runs())[0].outcome).toBe('unknown');
+  });
+
   it('closes an interrupted reply when the next request arrives', async () => {
     await fail();
     await pipeline.handlePromptEvent('s1', 'next request');
