@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Added
 - A process diagram, a data model diagram and a test record in `docs/`.
+- MCP tools `skill_loop_failures` and `skill_loop_propose`: your agent writes a fix from the failed runs. You are asked before it is drafted. After 3 failures the Claude Code Stop hook tells you.
+- `SECURITY.md`. Snapshots skip common secret files.
 - `skill-loop fixture <run-id>`: builds a test case from a failed run. Failed runs now save the earlier requests and a git snapshot of the files.
 - Paired replay: `evaluate` and `replay` run the old and new skill on fixed test cases and compare pass rates.
 - Failed and partial runs keep your request (`input` in `runs.jsonl`, up to 16,000 characters) so you can write test cases from it. It stays on your machine and is never synced.

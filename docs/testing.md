@@ -11,7 +11,7 @@ local file paths.
 | Command | Result |
 |---|---|
 | `npm run build` | Passed |
-| `npm test` (core) | 146 of 146 passed, in 19 files |
+| `npm test` (core) | 161 of 161 passed, in 22 files |
 | `npx vitest run --root packages/cli` | 3 of 3 passed |
 | `npm run test:cli` | Passed: accept, reject and not-enough-evidence verdicts, from the CLI and the MCP server |
 
@@ -107,7 +107,20 @@ No, not in the three cases tested. Each had 3 real failed runs, a fix from
 | The error says how to fix it | Adds the error to a "Known Issues" section | `rejected`, 0 passes |
 | The error does not say | Adds the error to a "Known Issues" section | `rejected`, 0 passes |
 
-The proposed fixes are fixed templates. No model writes them.
+The template fixes are written without a model.
+
+## Do fixes written by the agent pass?
+
+One of three did. Same cases and test model. The agent (Claude Sonnet) read the
+failures over MCP and wrote each fix once.
+
+| Case | What the agent changed | Verdict |
+|---|---|---|
+| The script moved | Pointed the skill at the new path | `accepted` |
+| The error says how to fix it | Added `REGION=us` to the command | `inconclusive`, results differed between repeats |
+| The error does not say | Told the model to ask for the region, not guess | `rejected`: the test case never names a region |
+
+One try per case. This does not measure how often agent fixes pass in general.
 
 ## What is proven
 
@@ -123,7 +136,9 @@ The proposed fixes are fixed templates. No model writes them.
 
 - How many real failures can be replayed. State outside the files, such as
   services, rate limits and browser pages, is not saved.
-- That a fix proposed by skill-loop passes replay. None did.
+- How often a fix passes replay. No template fix did. One of 3 agent fixes did.
+- The question skill-loop asks before drafting has a test with a scripted MCP
+  client. It was not tried by hand in a real client.
 - Runs from interrupted replies, long replies or subagents, in real Claude Code.
 - A skill started with a slash command.
 
