@@ -52,9 +52,11 @@ proposal unchanged. `replay` has no such minimum.
 
 Failed and partial runs keep their input in the `input` field of
 `.skill-telemetry/runs.jsonl`. Copy it into a fixture's `task` and write the
-expected result yourself. Runs logged by the Claude Code hooks hold the input of
-the tool call, which is not always your whole request. The file stays on your
-machine. It redacts `NAME=value` credentials only, so read it before you share it.
+expected result yourself. With all the Claude Code hooks installed, this is
+the request you typed. It does not include earlier messages or the state of your
+files, so add those to the fixture yourself. A run is marked failed if any tool
+failed during the reply. The file stays on your
+machine. It can contain secrets that you typed, so read it before you share it.
 
 ## Fixture suite
 

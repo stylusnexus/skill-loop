@@ -222,7 +222,7 @@ npx skill-loop --help
 1. **Observe** -- Auto-detects skill usage via tiered confidence scoring
 2. **Inspect** -- Finds failure patterns, stale references, content drift
 3. **Amend** -- Proposes targeted SKILL.md patches on isolated git branches
-4. **Evaluate** -- Measures exact baseline/candidate definitions against frozen fixtures. It needs at least 3 failed runs, which keep their input so you can write the test cases
+4. **Evaluate** -- Measures exact baseline/candidate definitions against frozen fixtures. It needs at least 3 failed runs, which keep your request so you can write the test cases. Run `skill-loop init` to install the hooks that record them
 
 ## Security
 

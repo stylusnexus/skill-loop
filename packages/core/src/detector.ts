@@ -203,12 +203,13 @@ async function sessionsDir(telemetryDir: string): Promise<string> {
 
 async function writeSession(telemetryDir: string, session: DetectionSession): Promise<void> {
   const dir = await sessionsDir(telemetryDir);
-  await writeJsonAtomic(join(dir, `${session.sessionId}.json`), session);
+  await writeJsonAtomic(join(dir, `${session.runId}.json`), session);
 }
 
 async function findActiveSession(
   telemetryDir: string,
   skillId: string,
+  sessionId?: string,
 ): Promise<DetectionSession | null> {
   const dir = join(telemetryDir, SESSIONS_DIR);
   try {
@@ -216,7 +217,7 @@ async function findActiveSession(
     for (const f of files) {
       if (!f.endsWith('.json')) continue;
       const session = await readJson<DetectionSession>(join(dir, f));
-      if (session?.skillId === skillId) return session;
+      if (session?.skillId === skillId && (!sessionId || session.sessionId === sessionId)) return session;
     }
   } catch { /* no sessions dir */ }
   return null;
@@ -224,6 +225,7 @@ async function findActiveSession(
 
 async function findMostRecentSession(
   telemetryDir: string,
+  sessionId?: string,
 ): Promise<DetectionSession | null> {
   const dir = join(telemetryDir, SESSIONS_DIR);
   try {
@@ -232,7 +234,7 @@ async function findMostRecentSession(
     for (const f of files) {
       if (!f.endsWith('.json')) continue;
       const session = await readJson<DetectionSession>(join(dir, f));
-      if (!session) continue;
+      if (!session || (sessionId && session.sessionId !== sessionId)) continue;
       if (!best || session.lastActivityAt > best.lastActivityAt) {
         best = session;
       }
@@ -242,9 +244,9 @@ async function findMostRecentSession(
   return null;
 }
 
-async function deleteSession(telemetryDir: string, sessionId: string): Promise<void> {
+async function deleteSession(telemetryDir: string, runId: string): Promise<void> {
   const dir = join(telemetryDir, SESSIONS_DIR);
-  await rm(join(dir, `${sessionId}.json`), { force: true });
+  await rm(join(dir, `${runId}.json`), { force: true });
 }
 
 async function pruneExpiredSessions(
@@ -262,7 +264,7 @@ async function pruneExpiredSessions(
       if (!session) { await rm(filePath, { force: true }); continue; }
       const age = now - new Date(session.lastActivityAt).getTime();
       if (age > windowMs) {
-        await commitSession(telemetryDir, session, 'unknown', undefined);
+        await commitSession(telemetryDir, session, session.errorDetail ? 'failure' : 'unknown', session.errorDetail);
         await rm(filePath, { force: true });
       }
     }
@@ -315,6 +317,18 @@ function mergeSignals(
   return merged;
 }
 
+// ─── Turn Store ───────────────────────────────────────────────────
+// The user's request for the reply in progress. Its presence means a Stop hook
+// will close this session's runs, so tool results must not close them early.
+
+function turnPath(telemetryDir: string, sessionId: string): string {
+  return join(telemetryDir, SESSIONS_DIR, 'turns', `${sessionId.replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
+}
+
+async function readTurn(telemetryDir: string, sessionId?: string): Promise<{ prompt: string } | null> {
+  return sessionId ? readJson<{ prompt: string }>(turnPath(telemetryDir, sessionId)) : null;
+}
+
 // ─── Pipeline ─────────────────────────────────────────────────────
 
 export interface PreEvent {
@@ -328,6 +342,8 @@ export interface PostEvent {
   tool_input?: Record<string, unknown>;
   tool_result?: unknown;
   tool_error?: string;
+  /** The user stopped the tool. Not a skill failure. */
+  is_interrupt?: boolean;
   session_id?: string;
 }
 
@@ -428,7 +444,7 @@ export class DetectionPipeline {
     const skillId = detection.primarySignal.skillId;
 
     await pruneExpiredSessions(this.telemetryDir, this.config.sessionWindowMs);
-    const existingSession = await findActiveSession(this.telemetryDir, skillId);
+    const existingSession = await findActiveSession(this.telemetryDir, skillId, event.session_id);
 
     if (existingSession) {
       const merged = mergeSignals(existingSession.signals, detection.signals);
@@ -457,7 +473,7 @@ export class DetectionPipeline {
       primaryMethod: detection.primarySignal.method,
       compositeConfidence: detection.compositeConfidence,
       taskContext: this.extractTaskContext(event),
-      input: prepareInput(JSON.stringify(event.tool_input)),
+      input: prepareInput((await readTurn(this.telemetryDir, event.session_id))?.prompt ?? JSON.stringify(event.tool_input)),
       signals: detection.signals,
     };
     await writeSession(this.telemetryDir, session);
@@ -466,15 +482,52 @@ export class DetectionPipeline {
   async handlePostEvent(event: PostEvent): Promise<void> {
     if (!this.config.enabled) return;
 
-    const session = await findMostRecentSession(this.telemetryDir);
+    const error = event.tool_error && !event.is_interrupt
+      ? scrubCredentials(event.tool_error).slice(0, 500)
+      : undefined;
+
+    if (await readTurn(this.telemetryDir, event.session_id)) {
+      for (const open of await listSessions(this.telemetryDir)) {
+        if (open.sessionId !== event.session_id) continue;
+        open.errorDetail ??= error;
+        open.lastActivityAt = new Date().toISOString();
+        await writeSession(this.telemetryDir, open);
+      }
+      return;
+    }
+
+    const session = await findMostRecentSession(this.telemetryDir, event.session_id);
     if (!session) return;
 
     const shouldClose = this.shouldCloseSession(session, event);
     if (!shouldClose) return;
 
-    const outcome: RunOutcome = event.tool_error ? 'failure' : 'success';
-    await commitSession(this.telemetryDir, session, outcome, event.tool_error);
-    await deleteSession(this.telemetryDir, session.sessionId);
+    const outcome: RunOutcome = error ? 'failure' : 'success';
+    await commitSession(this.telemetryDir, session, outcome, error);
+    await deleteSession(this.telemetryDir, session.runId);
+  }
+
+  /** A new user request. Closes runs left open by an interrupted reply. */
+  async handlePromptEvent(sessionId: string, prompt: string): Promise<void> {
+    if (!this.config.enabled) return;
+    // Do nothing in projects that never ran `skill-loop init`.
+    if (!(await getRegistry(join(this.telemetryDir, 'registry.json')))) return;
+
+    await this.handleStopEvent(sessionId);
+    await mkdir(join(this.telemetryDir, SESSIONS_DIR, 'turns'), { recursive: true });
+    await writeJsonAtomic(turnPath(this.telemetryDir, sessionId), { prompt: prepareInput(prompt) });
+  }
+
+  /** The reply ended. Commits every run opened in this session. */
+  async handleStopEvent(sessionId: string): Promise<void> {
+    if (!this.config.enabled) return;
+
+    for (const open of await listSessions(this.telemetryDir)) {
+      if (open.sessionId !== sessionId) continue;
+      await commitSession(this.telemetryDir, open, open.errorDetail ? 'failure' : 'success', open.errorDetail);
+      await deleteSession(this.telemetryDir, open.runId);
+    }
+    await rm(turnPath(this.telemetryDir, sessionId), { force: true });
   }
 
   private collectSignals(event: PreEvent, registry: SkillRegistry): DetectionSignal[] {

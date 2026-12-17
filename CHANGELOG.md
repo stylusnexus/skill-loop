@@ -8,10 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Added
 - Paired replay: `evaluate` and `replay` run the old and new skill on fixed test cases and compare pass rates.
-- Failed and partial runs keep their full input (`input` in `runs.jsonl`, up to 16,000 characters) so you can write test cases from it. It stays on your machine and is never synced.
+- Failed and partial runs keep your request (`input` in `runs.jsonl`, up to 16,000 characters) so you can write test cases from it. It stays on your machine and is never synced.
 - `thresholds.minFailedRuns` (default 3): with fewer failed runs, `evaluate` reports not enough data.
 
+### Fixed
+- A skill whose steps failed was logged as a success. The Claude Code hooks now record failed tools and close a run when the reply ends. Run `skill-loop init` again to add the new hooks.
+
 ### Changed
+- A run is marked failed if any tool fails during the reply, even if Claude then recovers.
 - `evaluate` no longer estimates a score from the type of fix. It needs test cases and a runner.
 
 ## [0.3.5] - 2026-12-10

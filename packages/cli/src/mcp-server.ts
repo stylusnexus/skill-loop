@@ -18,6 +18,7 @@ import {
   computeDetectionStats,
   dryRunDetect,
   claudeHookCommand,
+  CLAUDE_HOOKS,
 } from '@stylusnexus/skill-loop';
 import type {
   SkillRegistry,
@@ -38,21 +39,24 @@ async function checkHookStatus(projectRoot: string): Promise<HookStatus> {
   try {
     const raw = await readFile(settingsPath, 'utf-8');
     const settings = JSON.parse(raw);
-    const preHooks: any[] = settings?.hooks?.PreToolUse ?? [];
-    const postHooks: any[] = settings?.hooks?.PostToolUse ?? [];
     const findEntry = (entries: any[]) => entries.find((h: any) =>
       h.command?.includes('skill-loop-claude') ||
       h.hooks?.some?.((sub: any) => sub.command?.includes('skill-loop-claude'))
     );
-    const hasPre = !!findEntry(preHooks);
-    const hasPost = !!findEntry(postHooks);
-    if (!hasPre || !hasPost) return 'missing';
-    const preEntry = findEntry(preHooks);
-    if (preEntry?.matcher === 'Skill') return 'outdated';
+    const entries = CLAUDE_HOOKS.map(({ name }) => findEntry(settings?.hooks?.[name] ?? []));
+    // CLAUDE_HOOKS starts with PreToolUse and PostToolUse.
+    const [preEntry, postEntry] = entries;
+    if (!preEntry || !postEntry) return 'missing';
+    if (preEntry.matcher === 'Skill' || entries.some((entry) => !entry)) return 'outdated';
     return 'configured';
   } catch {
     return 'missing';
   }
+}
+
+function hookSettingsJson(): string {
+  return JSON.stringify({ hooks: Object.fromEntries(CLAUDE_HOOKS.map(({ name, event, matcher }) =>
+    [name, [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: claudeHookCommand(event) }] }]])) });
 }
 
 const server = new McpServer({
@@ -123,8 +127,7 @@ server.registerTool(
       if (hookStatus === 'missing') {
         lines.push('', 'Auto-detection hooks are not configured. To enable automatic skill run tracking,');
         lines.push('add to .claude/settings.json:');
-        lines.push(`  { "hooks": { "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": ${JSON.stringify(claudeHookCommand('pre-hook'))} }] }],`);
-        lines.push(`    "PostToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": ${JSON.stringify(claudeHookCommand('post-hook'))} }] }] } }`);
+        lines.push(`  ${hookSettingsJson()}`);
         lines.push('Or run `npx skill-loop init` interactively to set this up.');
       } else if (hookStatus === 'outdated') {
         lines.push('', 'Auto-detection hooks use the old "Skill" matcher. Update matcher to ".*" in .claude/settings.json for full auto-detection.');
@@ -699,8 +702,7 @@ server.registerTool(
     const hookStatus = await checkHookStatus(projectRoot);
     if (hookStatus === 'missing') {
       lines.push('', 'To enable auto-detection, add hooks to .claude/settings.json:');
-      lines.push(`  { "hooks": { "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": ${JSON.stringify(claudeHookCommand('pre-hook'))} }] }],`);
-      lines.push(`    "PostToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": ${JSON.stringify(claudeHookCommand('post-hook'))} }] }] } }`);
+      lines.push(`  ${hookSettingsJson()}`);
       lines.push('Or run `npx skill-loop init` interactively to set this up.');
     } else if (hookStatus === 'outdated') {
       lines.push('', 'Hooks detected but using old "Skill" matcher. Update to ".*" for full auto-detection.');
@@ -960,7 +962,7 @@ server.registerTool(
       lines.push('', `Applied (${result.applied.length}):`);
       for (const a of result.applied) {
         lines.push(`  ${a.id.slice(0, 8)} on branch ${a.branchName}`);
-        lines.push(`  Evaluate with: skill_loop_evaluate(amendmentId: "${a.id}")`);
+        lines.push(`  Evaluate with: skill_loop_evaluate(amendmentId: "${a.id}", replay: {...}). It needs test cases and a runner: see docs/replay.md`);
       }
     }
 

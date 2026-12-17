@@ -2,7 +2,7 @@
 
 Self-improving skills for AI coding tools.
 
-Skills are static prompt files. Codebases are not. **skill-loop** closes the feedback loop so skills improve automatically when they degrade.
+Skills are static prompt files. Codebases are not. **skill-loop** closes the feedback loop so you can find degraded skills and fix them with evidence.
 
 ```
 SKILL --> RUN --> OBSERVE --> INSPECT --> FIX
@@ -15,8 +15,8 @@ SKILL --> RUN --> OBSERVE --> INSPECT --> FIX
 1. **Observe** -- Automatically detects and logs skill usage via tiered confidence scoring -- no explicit logging required
 2. **Inspect** -- Detects failure patterns, staleness (dead file references), content drift, routing errors, and usage trends
 3. **Amend** -- Proposes targeted SKILL.md patches grounded in evidence from past runs
-4. **Evaluate** -- Measures exact baseline/candidate definitions on frozen fixtures with an explicitly selected runner. It needs at least 3 failed runs, which keep their input so you can write the test cases
-5. **Update/Rollback** -- Merges improvements via PR; rolls back if post-merge monitoring shows regression
+4. **Evaluate** -- Measures exact baseline/candidate definitions on frozen fixtures with an explicitly selected runner. It needs at least 3 failed runs, which keep your request so you can write the test cases. Run `skill-loop init` to install the hooks that record them
+5. **Apply/Rollback** -- Applies the fixes you choose, backs up the original files, and restores them on request
 
 ## Packages
 

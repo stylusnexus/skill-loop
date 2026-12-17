@@ -1,4 +1,4 @@
-import { RegistryManager, loadConfig, claudeHookCommand } from '@stylusnexus/skill-loop';
+import { RegistryManager, loadConfig, claudeHookCommand, CLAUDE_HOOKS, type ClaudeHookEvent } from '@stylusnexus/skill-loop';
 import { readFile, writeFile, mkdir, copyFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -115,84 +115,61 @@ async function offerHookSetup(projectRoot: string): Promise<void> {
   const settingsPath = join(projectRoot, '.claude', 'settings.json');
 
   let settings: Record<string, any> = {};
-  let hasExistingSettings = false;
 
   try {
     const raw = await readFile(settingsPath, 'utf-8');
     settings = JSON.parse(raw);
-    hasExistingSettings = true;
   } catch {
     // No settings file yet
   }
 
-  // Check if hooks are already configured (support both old and new format)
   const hooks = settings.hooks ?? {};
-  const preHooks: any[] = hooks.PreToolUse ?? [];
-  const postHooks: any[] = hooks.PostToolUse ?? [];
-
-  const findHookEntry = (entries: any[]) => entries.find((h: any) =>
+  const isOurs = (h: any) =>
     h.command?.includes('skill-loop-claude') ||
-    h.hooks?.some?.((sub: any) => sub.command?.includes('skill-loop-claude'))
-  );
+    h.hooks?.some?.((sub: any) => sub.command?.includes('skill-loop-claude'));
+  const missing = CLAUDE_HOOKS.filter(({ name }) => !(hooks[name] ?? []).some(isOurs));
 
-  const hasPreHook = !!findHookEntry(preHooks);
-  const hasPostHook = !!findHookEntry(postHooks);
+  const upgraded = structuredClone(settings);
+  const changes = CLAUDE_HOOKS.flatMap(({ name, event }) => upgradeHookCommands(upgraded.hooks?.[name] ?? [], event));
 
-  if (hasPreHook && hasPostHook) {
-    const upgraded = structuredClone(settings);
-    const changes = [
-      ...upgradeHookCommands(upgraded.hooks.PreToolUse, 'pre-hook'),
-      ...upgradeHookCommands(upgraded.hooks.PostToolUse, 'post-hook'),
-    ];
-    if (changes.length === 0) {
-      console.log('\nClaude Code hooks already configured for auto-detection.');
-      return;
-    }
+  if (missing.length === 0 && changes.length === 0) {
+    console.log('\nClaude Code hooks already configured for auto-detection.');
+    return;
+  }
+
+  if (changes.length > 0) {
     console.log('\nThese hook commands differ from the current skill-loop hook command:');
     for (const { from, to } of changes) console.log(`  - ${from}\n  + ${to}`);
-    const upgradeAnswer = await ask('Update them to use an installed skill-loop-claude when available? [Y/n] ');
-    if (upgradeAnswer.toLowerCase() === 'n') {
-      console.log('Skipped. Existing hooks left unchanged.');
-      return;
+    const answer = await ask('Update them to use an installed skill-loop-claude when available? [Y/n] ');
+    if (answer.toLowerCase() !== 'n') settings = upgraded;
+  }
+
+  if (missing.length > 0) {
+    console.log(`\nMissing auto-detection hooks: ${missing.map((h) => h.name).join(', ')}.`);
+    console.log('These hooks log skill runs and failed tools. A failed run keeps your request, stored locally.');
+    const answer = await ask('Add them to .claude/settings.json? [Y/n] ');
+    if (answer.toLowerCase() !== 'n') {
+      settings.hooks ??= {};
+      for (const { name, event, matcher } of missing) {
+        settings.hooks[name] ??= [];
+        settings.hooks[name].push({
+          ...(matcher ? { matcher } : {}),
+          hooks: [{ type: 'command', command: claudeHookCommand(event) }],
+        });
+      }
     }
-    await writeFile(settingsPath, JSON.stringify(upgraded, null, 2) + '\n');
-    console.log(`Updated ${changes.length} hook command(s) in .claude/settings.json`);
-    return;
   }
-
-  // No hooks — offer to add them
-  console.log('\nClaude Code auto-detection hooks are not configured.');
-  console.log('These hooks observe tool calls and automatically log skill usage.');
-  const answer = await ask('Add auto-detection hooks to .claude/settings.json? [Y/n] ');
-  if (answer.toLowerCase() === 'n') {
-    console.log('Skipped. You can manually add hooks later (see README).');
-    return;
-  }
-
-  // Build the new hooks, preserving existing ones
-  if (!settings.hooks) settings.hooks = {};
-  if (!settings.hooks.PreToolUse) settings.hooks.PreToolUse = [];
-  if (!settings.hooks.PostToolUse) settings.hooks.PostToolUse = [];
-
-  settings.hooks.PreToolUse.push({
-    matcher: '.*',
-    hooks: [{ type: 'command', command: claudeHookCommand('pre-hook') }],
-  });
-  settings.hooks.PostToolUse.push({
-    matcher: '.*',
-    hooks: [{ type: 'command', command: claudeHookCommand('post-hook') }],
-  });
 
   await mkdir(join(projectRoot, '.claude'), { recursive: true });
   await writeFile(settingsPath, JSON.stringify(settings, null, 2) + '\n');
-  console.log('Added auto-detection hooks to .claude/settings.json');
+  console.log('Saved .claude/settings.json');
 }
 
 // Rewrites older skill-loop-claude hook commands (bare npx, pinned versions) in
 // place, so re-running init moves existing projects off per-call npx startup.
 export function upgradeHookCommands(
   entries: any[],
-  event: 'pre-hook' | 'post-hook',
+  event: ClaudeHookEvent,
 ): Array<{ from: string; to: string }> {
   const current = claudeHookCommand(event);
   const changes: Array<{ from: string; to: string }> = [];

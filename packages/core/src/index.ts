@@ -22,7 +22,7 @@ export { loadPlugins } from './plugin-loader.js';
 export type { PluginLoadResult } from './plugin-loader.js';
 export { DetectionPipeline, scoreDetection, listSessions, computeDetectionStats, dryRunDetect } from './detector.js';
 export type { PreEvent, PostEvent, DetectionStats } from './detector.js';
-export { preHook, postHook, claudeHookCommand } from './adapters/claude/index.js';
+export { preHook, postHook, claudeHookCommand, CLAUDE_HOOKS } from './adapters/claude/index.js';
 export type { ClaudeHookEvent } from './adapters/claude/index.js';
 export { inputForOutcome } from './run-input.js';
 export { logSkillRun } from './adapters/log-skill-run.js';

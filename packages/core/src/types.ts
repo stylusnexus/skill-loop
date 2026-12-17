@@ -115,6 +115,8 @@ export interface DetectionSession {
   taskContext: string;
   /** Full tool input, saved to the run only if it fails */
   input?: string;
+  /** First tool error seen while the run was open */
+  errorDetail?: string;
   signals: DetectionSignal[];
 }
 
