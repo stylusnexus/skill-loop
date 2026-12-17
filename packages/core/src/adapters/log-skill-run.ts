@@ -4,6 +4,7 @@ import { readJson } from '../storage.js';
 import type { SkillRun, SkillRegistry, RunOutcome, Platform } from '../types.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { inputForOutcome, scrubCredentials } from '../run-input.js';
 
 export interface LogSkillRunOptions {
   skillName: string;
@@ -36,11 +37,12 @@ export async function logSkillRun(options: LogSkillRunOptions): Promise<string |
     skillVersion: skill.version,
     timestamp: new Date().toISOString(),
     platform: options.platform,
-    taskContext: (options.taskContext ?? '').slice(0, 200),
+    taskContext: scrubCredentials(options.taskContext ?? '').slice(0, 200),
+    input: inputForOutcome(options.outcome, options.taskContext),
     taskTags: options.taskTags ?? [],
     outcome: options.outcome,
     errorType: options.errorDetail ? 'runtime_error' : undefined,
-    errorDetail: options.errorDetail?.slice(0, 500),
+    errorDetail: options.errorDetail && scrubCredentials(options.errorDetail).slice(0, 500),
     durationMs: options.durationMs ?? -1,
   };
 

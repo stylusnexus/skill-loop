@@ -1,12 +1,16 @@
 {
   "name": "@stylusnexus/skill-loop-cli",
-  "version": "0.3.5",
+  "version": "0.4.0",
   "description": "CLI for skill-loop: inspect, amend, evaluate, and maintain AI coding tool skills",
   "bin": {
     "skill-loop": "dist/index.js",
     "skill-loop-mcp": "dist/mcp-server.js"
   },
-  "files": ["dist", "skills"],
+  "files": [
+    "dist",
+    "skills",
+    "examples"
+  ],
   "scripts": {
     "build": "tsc",
     "test": "vitest run",

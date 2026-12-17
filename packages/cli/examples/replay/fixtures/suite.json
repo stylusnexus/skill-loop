@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "fixtures": [
+    {"id": "capitalization", "task": "hello", "oracle": {"kind": "exact-output", "expectedOutput": "HELLO"}},
+    {"id": "preserve-digits", "task": "123", "oracle": {"kind": "exact-output", "expectedOutput": "123"}}
+  ]
+}

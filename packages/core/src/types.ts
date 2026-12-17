@@ -55,6 +55,12 @@ export interface SkillRun {
   platform: Platform;
   /** User's intent, truncated to 200 chars */
   taskContext: string;
+  /** Full input of a failed or partial run, kept locally for replay fixtures. Never synced. */
+  input?: string;
+  /** Earlier requests in the same session, oldest first. Failed runs only. */
+  context?: string[];
+  /** Git commit holding the files as they were at the request. Failed runs only. */
+  snapshot?: string;
   /** Normalized labels for cohort analysis */
   taskTags: string[];
   outcome: RunOutcome;
@@ -111,6 +117,12 @@ export interface DetectionSession {
   primaryMethod: DetectionMethod;
   compositeConfidence: number;
   taskContext: string;
+  /** Full tool input, saved to the run only if it fails */
+  input?: string;
+  context?: string[];
+  snapshot?: string;
+  /** First tool error seen while the run was open */
+  errorDetail?: string;
   signals: DetectionSignal[];
 }
 
@@ -154,8 +166,21 @@ export interface Amendment {
   baselineScore?: number;
   /** How many runs in the evaluation */
   evaluationRunCount?: number;
+  /** Exact skill bytes captured when the proposal was created. Older records are not replayable. */
+  replaySnapshot?: {
+    skillPath: string;
+    baselineContent: string;
+    candidateContent: string;
+    baselineSha256: string;
+    candidateSha256: string;
+  };
+  /** Immutable measured replay report; only set after a complete verdict. */
+  evaluationReportPath?: string;
+  evaluationReportSha256?: string;
   /** Git branch for the PR (branch mode only) */
   branchName?: string;
+  /** Candidate commit created with the proposed branch; replay requires this exact revision. */
+  branchCommit?: string;
   /** Path to backup of original file (in-place mode) */
   backupPath?: string;
   /** How this amendment was applied */
@@ -171,7 +196,7 @@ export interface Amendment {
 }
 
 export type AmendmentChangeType = 'trigger' | 'instruction' | 'reference' | 'output_format' | 'guard' | 'content_drift';
-export type AmendmentStatus = 'proposed' | 'evaluating' | 'accepted' | 'rejected' | 'rolled_back';
+export type AmendmentStatus = 'proposed' | 'evaluating' | 'accepted' | 'applied_unmeasured' | 'rejected' | 'rolled_back';
 
 export interface EvidenceSummary {
   failureRate: number;
@@ -274,6 +299,8 @@ export interface SkillLoopConfig {
     negativeFeedbackAlert: number;
     deadSkillDays: number;
     amendmentImprovementMin: number;
+    /** Failed runs needed before evaluate gives a verdict */
+    minFailedRuns: number;
     rollbackWindowDays: number;
   };
   retention: {

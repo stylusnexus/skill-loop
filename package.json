@@ -10,7 +10,8 @@
     "build": "turbo run build",
     "test": "cd packages/core && npx vitest run",
     "lint": "turbo run lint",
-    "clean": "turbo run clean"
+    "clean": "turbo run clean",
+    "test:cli": "npm run build && node scripts/test-replay-cli.mjs"
   },
   "devDependencies": {
     "@types/node": "^25.5.0",

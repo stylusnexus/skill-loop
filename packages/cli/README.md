@@ -208,7 +208,8 @@ npx skill-loop --help
 | `log <skill> <outcome>` | Manually log a skill run |
 | `inspect` | Full analysis with pattern detection and staleness scoring |
 | `amend` | Generate amendments for flagged skills (branch mode) |
-| `evaluate <id>` | Test a proposed amendment against recent failures |
+| `evaluate <id>` | Measure a snapshotted amendment with explicit paired replay |
+| `replay` | Compare selected baseline/candidate definition files |
 | `rollback <id>` | Revert a merged amendment |
 | `gc` | Prune runs older than configured retention |
 | `sessions` | Show active detection sessions |
@@ -221,7 +222,7 @@ npx skill-loop --help
 1. **Observe** -- Auto-detects skill usage via tiered confidence scoring
 2. **Inspect** -- Finds failure patterns, stale references, content drift
 3. **Amend** -- Proposes targeted SKILL.md patches on isolated git branches
-4. **Evaluate** -- Tests amendments against recent failures before merging
+4. **Evaluate** -- Measures exact baseline/candidate definitions against frozen fixtures. It needs at least 3 failed runs, which keep your request so you can write the test cases. Run `skill-loop init` to install the hooks that record them
 
 ## Security
 
@@ -287,3 +288,12 @@ See the [GitHub repository](https://github.com/stylusnexus/skill-loop) for compl
 ## License
 
 MIT
+
+## Measured evaluation
+
+Use `evaluate <id> --fixtures <dir> --runner <executable>` for a proposed amendment,
+or `replay --baseline <file> --candidate <file> --fixtures <dir> --runner <executable>`
+for agent/skill files. Both print JSON; exit 0 means accepted, 1 rejected or invalid
+invocation, and 2 inconclusive. No implicit model calls, installs, or branch deletion.
+The MCP tools `skill_loop_evaluate` and `skill_loop_replay` expose the same verdicts.
+See [runner setup, fixture oracles, limits, and the local example](../../docs/replay.md).

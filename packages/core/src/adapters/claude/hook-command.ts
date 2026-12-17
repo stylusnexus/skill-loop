@@ -1,4 +1,13 @@
-export type ClaudeHookEvent = 'pre-hook' | 'post-hook';
+export type ClaudeHookEvent = 'pre-hook' | 'post-hook' | 'prompt-hook' | 'stop-hook';
+
+/** Every Claude Code hook skill-loop needs. Claude reports failed tools only to PostToolUseFailure. */
+export const CLAUDE_HOOKS: ReadonlyArray<{ name: string; event: ClaudeHookEvent; matcher?: string }> = [
+  { name: 'PreToolUse', event: 'pre-hook', matcher: '.*' },
+  { name: 'PostToolUse', event: 'post-hook', matcher: '.*' },
+  { name: 'PostToolUseFailure', event: 'post-hook', matcher: '.*' },
+  { name: 'UserPromptSubmit', event: 'prompt-hook' },
+  { name: 'Stop', event: 'stop-hook' },
+];
 
 // Hooks fire on every tool call, and npx spends ~0.35s resolving the package
 // each time. A globally installed binary starts in ~0.05s, so prefer it and

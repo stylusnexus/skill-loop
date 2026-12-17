@@ -1,7 +1,11 @@
 import { readFile, writeFile, mkdir, copyFile, stat, readdir, unlink } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { join, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createUnifiedDiff } from './diff.js';
+import { sha256 } from './replay.js';
+import { appendAmendmentRecord } from './evaluator.js';
 import type {
   Amendment,
   AmendmentChangeType,
@@ -12,7 +16,7 @@ import type {
   SkillLoopConfig,
 } from './types.js';
 import type { FlaggedSkill } from './inspector.js';
-import { readJson, appendJsonl, readJsonl, writeJsonAtomic } from './storage.js';
+import { readJson, readJsonl, writeJsonAtomic } from './storage.js';
 import {
   createBranch,
   checkoutBranch,
@@ -20,12 +24,14 @@ import {
   getCurrentBranch,
   deleteBranch,
   branchExists,
+  getLatestCommit,
 } from './git.js';
 
 const AMENDMENTS_FILE = 'amendments.jsonl';
 const PROPOSALS_DIR = '.proposals';
 const BACKUPS_DIR = 'backups';
 const PROPOSAL_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
+const execFileAsync = promisify(execFile);
 
 export interface AmendmentProposal {
   id: string;
@@ -230,13 +236,13 @@ export class Amender {
       diff: proposal.diff,
       evidence: proposal.evidence,
       evidenceSummary: proposal.evidenceSummary,
-      status: 'accepted',
+      status: 'applied_unmeasured',
       backupPath: backupName,
       applyMode: 'in-place',
       appliedAt: new Date().toISOString(),
     };
 
-    await appendJsonl(join(this.telemetryDir, AMENDMENTS_FILE), amendment);
+    await appendAmendmentRecord(this.telemetryDir, amendment);
     return backupPath;
   }
 
@@ -253,8 +259,10 @@ export class Amender {
     const skill = registry?.skills.find(s => s.name === skillName);
     if (!skill) return { success: false, message: `Skill "${skillName}" not found in registry` };
 
+    const rolledBackIds = new Set(amendments.filter(a => a.status === 'rolled_back' && a.rollbackOf).map(a => a.rollbackOf));
     const amendment = amendments
-      .filter(a => a.skillId === skill.id && a.applyMode === 'in-place' && a.status === 'accepted' && a.backupPath)
+      .filter(a => a.skillId === skill.id && a.applyMode === 'in-place' &&
+        (a.status === 'accepted' || a.status === 'applied_unmeasured') && a.backupPath && !rolledBackIds.has(a.id))
       .pop();
 
     if (!amendment) return { success: false, message: `No in-place amendment found for "${skillName}"` };
@@ -278,7 +286,7 @@ export class Amender {
       rollbackOf: amendment.id,
       rollbackAt: new Date().toISOString(),
     };
-    await appendJsonl(join(this.telemetryDir, AMENDMENTS_FILE), rollbackRecord);
+    await appendAmendmentRecord(this.telemetryDir, rollbackRecord);
 
     return { success: true, message: `Restored "${skillName}" from backup` };
   }
@@ -468,7 +476,14 @@ export class Amender {
   // ─── Branch-based apply (legacy) ────────────────────────────────
 
   private async applyOnBranch(proposal: AmendmentProposal, skill: SkillRecord): Promise<Amendment | null> {
+    // git commit includes everything already staged, so refuse a dirty tree.
+    try {
+      const { stdout } = await execFileAsync('git', ['status', '--porcelain'], { cwd: this.projectRoot });
+      if (stdout.trim()) return null;
+      if (await readFile(join(this.projectRoot, skill.filePath), 'utf8') !== proposal.originalContent) return null;
+    } catch { return null; }
     const originalBranch = await getCurrentBranch(this.projectRoot);
+    if (!originalBranch || originalBranch === 'HEAD') return null;
     const shortHash = randomUUID().slice(0, 8);
     const branchName = `skill-loop/amend-${proposal.skillName}-${shortHash}`;
 
@@ -477,17 +492,18 @@ export class Amender {
     const branchResult = await createBranch(this.projectRoot, branchName);
     if (!branchResult.success) return null;
 
+    let committed = false;
     try {
       const skillPath = join(this.projectRoot, skill.filePath);
       await writeFile(skillPath, proposal.proposedContent, 'utf-8');
 
       const commitMsg = `skill-loop: amend ${proposal.skillName} (${proposal.changeType})`;
       const commitResult = await commitFile(this.projectRoot, skill.filePath, commitMsg);
-      if (!commitResult.success) {
-        await checkoutBranch(this.projectRoot, originalBranch);
-        await deleteBranch(this.projectRoot, branchName);
-        return null;
-      }
+      if (!commitResult.success) throw new Error(`Amendment commit failed: ${commitResult.stderr}`);
+      committed = true;
+
+      const branchCommit = await getLatestCommit(this.projectRoot);
+      if (!/^[0-9a-f]{40,64}$/.test(branchCommit)) throw new Error('Could not resolve proposed amendment commit');
 
       const amendment: Amendment = {
         id: randomUUID(),
@@ -500,16 +516,47 @@ export class Amender {
         evidence: proposal.evidence,
         evidenceSummary: proposal.evidenceSummary,
         status: 'proposed',
+        replaySnapshot: {
+          skillPath: skill.filePath,
+          baselineContent: proposal.originalContent,
+          candidateContent: proposal.proposedContent,
+          baselineSha256: sha256(proposal.originalContent),
+          candidateSha256: sha256(proposal.proposedContent),
+        },
         branchName,
+        branchCommit,
         applyMode: 'branch',
       };
 
-      await checkoutBranch(this.projectRoot, originalBranch);
-      await appendJsonl(join(this.telemetryDir, AMENDMENTS_FILE), amendment);
+      const checkout = await checkoutBranch(this.projectRoot, originalBranch);
+      if (!checkout.success || await getCurrentBranch(this.projectRoot) !== originalBranch) throw new Error('Could not restore original branch after amendment');
+      await appendAmendmentRecord(this.telemetryDir, amendment);
       return amendment;
-    } catch {
-      await checkoutBranch(this.projectRoot, originalBranch);
-      try { await deleteBranch(this.projectRoot, branchName); } catch { /* ignore */ }
+    } catch (cause) {
+      const current = await getCurrentBranch(this.projectRoot);
+      if (current !== branchName && current !== originalBranch) {
+        throw new Error(`Could not safely clean up amendment ${branchName}: working branch changed; inspect it manually`, { cause });
+      }
+      if (!committed) {
+        try {
+          await execFileAsync('git', ['restore', '--source=HEAD', '--staged', '--worktree', '--', skill.filePath], { cwd: this.projectRoot });
+        } catch {
+          throw new Error(`Could not restore amended skill after failed commit on ${branchName}; inspect branch and index manually`, { cause });
+        }
+      }
+      try {
+        const { stdout } = await execFileAsync('git', ['status', '--porcelain'], { cwd: this.projectRoot });
+        if (stdout.trim()) throw new Error('working tree or index is dirty');
+        if (current === branchName) {
+          const checkout = await checkoutBranch(this.projectRoot, originalBranch);
+          if (!checkout.success || await getCurrentBranch(this.projectRoot) !== originalBranch) throw new Error('checkout of original branch failed');
+        }
+        if (await readFile(join(this.projectRoot, skill.filePath), 'utf8') !== proposal.originalContent) throw new Error('original skill bytes differ');
+      } catch {
+        throw new Error(`Could not prove safe cleanup of ${branchName}; branch was retained for manual recovery`, { cause });
+      }
+      const deletion = await deleteBranch(this.projectRoot, branchName);
+      if (!deletion.success) throw new Error(`Amendment failed and ${branchName} could not be deleted; inspect branch manually`, { cause });
       return null;
     }
   }

@@ -1,4 +1,4 @@
-import { stat, readdir, readFile, rm, mkdir } from 'node:fs/promises';
+import { stat, readdir, readFile, writeFile, rm, mkdir } from 'node:fs/promises';
 import { join, relative, sep, posix } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type {
@@ -14,14 +14,8 @@ import type {
 } from './types.js';
 import { readJson, writeJsonAtomic } from './storage.js';
 import { TelemetryWriter } from './telemetry.js';
-
-// ─── Credential Scrubbing ─────────────────────────────────────────
-
-const CREDENTIAL_PATTERN = /\b(TOKEN|SECRET|PASSWORD|KEY|CREDENTIAL|AUTH)=[^\s]*/gi;
-
-function scrubCredentials(cmd: string): string {
-  return cmd.replace(CREDENTIAL_PATTERN, '$1=[REDACTED]');
-}
+import { snapshotWorkspace, keepSnapshot } from './snapshot.js';
+import { scrubCredentials, prepareInput, inputForOutcome } from './run-input.js';
 
 // ─── Registry Cache ───────────────────────────────────────────────
 
@@ -208,72 +202,81 @@ async function sessionsDir(telemetryDir: string): Promise<string> {
   return dir;
 }
 
+/** One file per session and skill, so parallel hooks open one run, not two. */
+function sessionKey(session: Pick<DetectionSession, 'sessionId' | 'skillId'>): string {
+  return `${session.sessionId}-${session.skillId}`.replace(/[^A-Za-z0-9_-]/g, '_');
+}
+
+interface OpenRun { file: string; session: DetectionSession }
+
+/** Open runs, with the first tool error each one saw. A bad file is skipped. */
+async function openRuns(telemetryDir: string, sessionId?: string): Promise<OpenRun[]> {
+  const dir = join(telemetryDir, SESSIONS_DIR);
+  const names = await readdir(dir).catch(() => [] as string[]);
+  const runs: OpenRun[] = [];
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue;
+    const file = join(dir, name);
+    const session = await readJson<DetectionSession>(file).catch(() => null);
+    if (!session || (sessionId && session.sessionId !== sessionId)) continue;
+    const error = await readFile(`${file}.error`, 'utf-8').catch(() => undefined);
+    if (error) session.errorDetail = error;
+    runs.push({ file, session });
+  }
+  return runs;
+}
+
 async function writeSession(telemetryDir: string, session: DetectionSession): Promise<void> {
   const dir = await sessionsDir(telemetryDir);
-  await writeJsonAtomic(join(dir, `${session.sessionId}.json`), session);
+  await writeJsonAtomic(join(dir, `${sessionKey(session)}.json`), session);
+}
+
+/** False if another hook already opened this run. */
+async function createSession(telemetryDir: string, session: DetectionSession): Promise<boolean> {
+  const dir = await sessionsDir(telemetryDir);
+  try {
+    await writeFile(join(dir, `${sessionKey(session)}.json`), JSON.stringify(session), { flag: 'wx' });
+    return true;
+  } catch (e: any) {
+    if (e.code === 'EEXIST') return false;
+    throw e;
+  }
+}
+
+/** Written once and apart from the run, so a parallel hook cannot erase it. */
+async function recordError(run: OpenRun, error: string): Promise<void> {
+  await writeFile(`${run.file}.error`, error, { flag: 'wx' }).catch(() => {});
 }
 
 async function findActiveSession(
   telemetryDir: string,
   skillId: string,
+  sessionId?: string,
 ): Promise<DetectionSession | null> {
-  const dir = join(telemetryDir, SESSIONS_DIR);
-  try {
-    const files = await readdir(dir);
-    for (const f of files) {
-      if (!f.endsWith('.json')) continue;
-      const session = await readJson<DetectionSession>(join(dir, f));
-      if (session?.skillId === skillId) return session;
-    }
-  } catch { /* no sessions dir */ }
-  return null;
+  return (await openRuns(telemetryDir, sessionId)).find(r => r.session.skillId === skillId)?.session ?? null;
 }
 
-async function findMostRecentSession(
-  telemetryDir: string,
-): Promise<DetectionSession | null> {
-  const dir = join(telemetryDir, SESSIONS_DIR);
-  try {
-    const files = await readdir(dir);
-    let best: DetectionSession | null = null;
-    for (const f of files) {
-      if (!f.endsWith('.json')) continue;
-      const session = await readJson<DetectionSession>(join(dir, f));
-      if (!session) continue;
-      if (!best || session.lastActivityAt > best.lastActivityAt) {
-        best = session;
-      }
-    }
-    return best;
-  } catch { /* no sessions dir */ }
-  return null;
+async function findMostRecentRun(telemetryDir: string, sessionId?: string): Promise<OpenRun | null> {
+  const runs = await openRuns(telemetryDir, sessionId);
+  return runs.sort((a, b) => b.session.lastActivityAt.localeCompare(a.session.lastActivityAt))[0] ?? null;
 }
 
-async function deleteSession(telemetryDir: string, sessionId: string): Promise<void> {
-  const dir = join(telemetryDir, SESSIONS_DIR);
-  await rm(join(dir, `${sessionId}.json`), { force: true });
+async function deleteRun(run: OpenRun): Promise<void> {
+  await rm(run.file, { force: true });
+  await rm(`${run.file}.error`, { force: true });
 }
 
 async function pruneExpiredSessions(
   telemetryDir: string,
   windowMs: number,
 ): Promise<void> {
-  const dir = join(telemetryDir, SESSIONS_DIR);
   const now = Date.now();
-  try {
-    const files = await readdir(dir);
-    for (const f of files) {
-      if (!f.endsWith('.json')) continue;
-      const filePath = join(dir, f);
-      const session = await readJson<DetectionSession>(filePath);
-      if (!session) { await rm(filePath, { force: true }); continue; }
-      const age = now - new Date(session.lastActivityAt).getTime();
-      if (age > windowMs) {
-        await commitSession(telemetryDir, session, 'unknown', undefined);
-        await rm(filePath, { force: true });
-      }
-    }
-  } catch { /* no sessions dir */ }
+  for (const run of await openRuns(telemetryDir)) {
+    const { session } = run;
+    if (now - new Date(session.lastActivityAt).getTime() <= windowMs) continue;
+    await commitSession(telemetryDir, session, session.errorDetail ? 'failure' : 'unknown', session.errorDetail);
+    await deleteRun(run);
+  }
 }
 
 async function commitSession(
@@ -289,6 +292,8 @@ async function commitSession(
     timestamp: session.startedAt,
     platform: 'claude',
     taskContext: session.taskContext,
+    input: inputForOutcome(outcome, session.input),
+    ...(outcome === 'failure' || outcome === 'partial' ? { context: session.context, snapshot: session.snapshot } : {}),
     taskTags: [],
     outcome,
     errorType: errorDetail ? 'runtime_error' : undefined,
@@ -321,6 +326,45 @@ function mergeSignals(
   return merged;
 }
 
+// ─── Turn Store ───────────────────────────────────────────────────
+// The user's request for the reply in progress. Its presence means a Stop hook
+// will close this session's runs, so tool results must not close them early.
+
+function turnPath(telemetryDir: string, sessionId: string): string {
+  return join(telemetryDir, SESSIONS_DIR, 'turns', `${sessionId.replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
+}
+
+interface Turn {
+  prompt: string;
+  /** Earlier requests, oldest first */
+  history: string[];
+  snapshot?: string;
+  /** False once the reply ended */
+  active: boolean;
+}
+
+const MAX_HISTORY = 5;
+
+async function readTurn(telemetryDir: string, sessionId?: string): Promise<Turn | null> {
+  if (!sessionId) return null;
+  return readJson<Turn>(turnPath(telemetryDir, sessionId)).catch(() => null);
+}
+
+async function activeTurn(telemetryDir: string, sessionId?: string): Promise<Turn | null> {
+  const turn = await readTurn(telemetryDir, sessionId);
+  return turn?.active ? turn : null;
+}
+
+/** Turn files hold requests, so they are removed after a week without use. */
+async function pruneTurns(telemetryDir: string): Promise<void> {
+  const dir = join(telemetryDir, SESSIONS_DIR, 'turns');
+  for (const name of await readdir(dir).catch(() => [] as string[])) {
+    const file = join(dir, name);
+    const info = await stat(file).catch(() => null);
+    if (info && Date.now() - info.mtimeMs > 7 * 24 * 60 * 60 * 1000) await rm(file, { force: true });
+  }
+}
+
 // ─── Pipeline ─────────────────────────────────────────────────────
 
 export interface PreEvent {
@@ -334,23 +378,15 @@ export interface PostEvent {
   tool_input?: Record<string, unknown>;
   tool_result?: unknown;
   tool_error?: string;
+  /** The user stopped the tool. Not a skill failure. */
+  is_interrupt?: boolean;
   session_id?: string;
 }
 
 // ─── Session Listing (for CLI/MCP) ────────────────────────────────
 
 export async function listSessions(telemetryDir: string): Promise<DetectionSession[]> {
-  const dir = join(telemetryDir, SESSIONS_DIR);
-  const sessions: DetectionSession[] = [];
-  try {
-    const files = await readdir(dir);
-    for (const f of files) {
-      if (!f.endsWith('.json')) continue;
-      const session = await readJson<DetectionSession>(join(dir, f));
-      if (session) sessions.push(session);
-    }
-  } catch { /* no sessions dir */ }
-  return sessions;
+  return (await openRuns(telemetryDir)).map(r => r.session);
 }
 
 // ─── Detection Stats (for status command) ─────────────────────────
@@ -434,7 +470,7 @@ export class DetectionPipeline {
     const skillId = detection.primarySignal.skillId;
 
     await pruneExpiredSessions(this.telemetryDir, this.config.sessionWindowMs);
-    const existingSession = await findActiveSession(this.telemetryDir, skillId);
+    const existingSession = await findActiveSession(this.telemetryDir, skillId, event.session_id);
 
     if (existingSession) {
       const merged = mergeSignals(existingSession.signals, detection.signals);
@@ -452,6 +488,7 @@ export class DetectionPipeline {
     const skill = registry.skills.find(s => s.id === skillId);
     if (!skill) return;
 
+    const turn = await activeTurn(this.telemetryDir, event.session_id);
     const session: DetectionSession = {
       sessionId: event.session_id ?? randomUUID(),
       skillId,
@@ -463,23 +500,77 @@ export class DetectionPipeline {
       primaryMethod: detection.primarySignal.method,
       compositeConfidence: detection.compositeConfidence,
       taskContext: this.extractTaskContext(event),
+      input: prepareInput(turn?.prompt ?? JSON.stringify(event.tool_input)),
+      context: turn?.history,
+      snapshot: turn?.snapshot,
       signals: detection.signals,
     };
-    await writeSession(this.telemetryDir, session);
+    await createSession(this.telemetryDir, session);
   }
 
   async handlePostEvent(event: PostEvent): Promise<void> {
     if (!this.config.enabled) return;
 
-    const session = await findMostRecentSession(this.telemetryDir);
-    if (!session) return;
+    const error = event.tool_error && !event.is_interrupt
+      ? scrubCredentials(event.tool_error).slice(0, 500)
+      : undefined;
 
-    const shouldClose = this.shouldCloseSession(session, event);
-    if (!shouldClose) return;
+    if (await activeTurn(this.telemetryDir, event.session_id)) {
+      // A failed tool counts against the skill that started last, not every open one.
+      const latest = (await openRuns(this.telemetryDir, event.session_id))
+        .sort((x, y) => y.session.startedAt.localeCompare(x.session.startedAt))[0];
+      if (!latest) return;
+      if (error) await recordError(latest, error);
+      latest.session.lastActivityAt = new Date().toISOString();
+      delete latest.session.errorDetail;
+      await writeSession(this.telemetryDir, latest.session);
+      return;
+    }
 
-    const outcome: RunOutcome = event.tool_error ? 'failure' : 'success';
-    await commitSession(this.telemetryDir, session, outcome, event.tool_error);
-    await deleteSession(this.telemetryDir, session.sessionId);
+    const run = await findMostRecentRun(this.telemetryDir, event.session_id);
+    if (!run) return;
+
+    if (!this.shouldCloseSession(run.session, event)) return;
+
+    const outcome: RunOutcome = error ? 'failure' : 'success';
+    await commitSession(this.telemetryDir, run.session, outcome, error);
+    await deleteRun(run);
+  }
+
+  /** A new user request. Closes runs left open by an interrupted reply. */
+  async handlePromptEvent(sessionId: string, prompt: string): Promise<void> {
+    if (!this.config.enabled) return;
+    // Do nothing in projects that never ran `skill-loop init`.
+    if (!(await getRegistry(join(this.telemetryDir, 'registry.json')))) return;
+
+    // An interrupted reply never reaches Stop, so its outcome is not known.
+    await this.handleStopEvent(sessionId, 'unknown');
+    await pruneTurns(this.telemetryDir);
+    const previous = await readTurn(this.telemetryDir, sessionId);
+    const turn: Turn = {
+      prompt: prepareInput(prompt),
+      history: previous ? [...(previous.history ?? []), previous.prompt].slice(-MAX_HISTORY) : [],
+      snapshot: await snapshotWorkspace(this.projectRoot, this.telemetryDir),
+      active: true,
+    };
+    await writeJsonAtomic(turnPath(this.telemetryDir, sessionId), turn);
+  }
+
+  /** The reply ended. Commits every run opened in this session. */
+  async handleStopEvent(sessionId: string, cleanOutcome: RunOutcome = 'success'): Promise<void> {
+    if (!this.config.enabled) return;
+
+    for (const run of await openRuns(this.telemetryDir, sessionId)) {
+      const { errorDetail } = run.session;
+      const outcome = errorDetail ? 'failure' : cleanOutcome;
+      await commitSession(this.telemetryDir, run.session, outcome, errorDetail);
+      if (outcome === 'failure' && run.session.snapshot) {
+        await keepSnapshot(this.projectRoot, run.session.runId, run.session.snapshot);
+      }
+      await deleteRun(run);
+    }
+    const turn = await readTurn(this.telemetryDir, sessionId);
+    if (turn) await writeJsonAtomic(turnPath(this.telemetryDir, sessionId), { ...turn, active: false });
   }
 
   private collectSignals(event: PreEvent, registry: SkillRegistry): DetectionSignal[] {
@@ -517,7 +608,7 @@ export class DetectionPipeline {
   private extractTaskContext(event: PreEvent): string {
     if (event.tool_name === 'Skill') {
       return typeof event.tool_input === 'object'
-        ? JSON.stringify(event.tool_input).slice(0, 200)
+        ? scrubCredentials(JSON.stringify(event.tool_input)).slice(0, 200)
         : '';
     }
     // For non-Skill tools, only capture safe fields

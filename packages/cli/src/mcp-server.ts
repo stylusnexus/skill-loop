@@ -9,13 +9,17 @@ import {
   Inspector,
   Amender,
   Evaluator,
+  replaySkillPair,
   loadConfig,
+  inputForOutcome,
+  scrubCredentials,
   readJson,
   readJsonl,
   listSessions,
   computeDetectionStats,
   dryRunDetect,
   claudeHookCommand,
+  CLAUDE_HOOKS,
 } from '@stylusnexus/skill-loop';
 import type {
   SkillRegistry,
@@ -25,7 +29,7 @@ import type {
   Amendment,
   DetectionMethod,
 } from '@stylusnexus/skill-loop';
-import { join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { stat, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 
@@ -36,21 +40,24 @@ async function checkHookStatus(projectRoot: string): Promise<HookStatus> {
   try {
     const raw = await readFile(settingsPath, 'utf-8');
     const settings = JSON.parse(raw);
-    const preHooks: any[] = settings?.hooks?.PreToolUse ?? [];
-    const postHooks: any[] = settings?.hooks?.PostToolUse ?? [];
     const findEntry = (entries: any[]) => entries.find((h: any) =>
       h.command?.includes('skill-loop-claude') ||
       h.hooks?.some?.((sub: any) => sub.command?.includes('skill-loop-claude'))
     );
-    const hasPre = !!findEntry(preHooks);
-    const hasPost = !!findEntry(postHooks);
-    if (!hasPre || !hasPost) return 'missing';
-    const preEntry = findEntry(preHooks);
-    if (preEntry?.matcher === 'Skill') return 'outdated';
+    const entries = CLAUDE_HOOKS.map(({ name }) => findEntry(settings?.hooks?.[name] ?? []));
+    // CLAUDE_HOOKS starts with PreToolUse and PostToolUse.
+    const [preEntry, postEntry] = entries;
+    if (!preEntry || !postEntry) return 'missing';
+    if (preEntry.matcher === 'Skill' || entries.some((entry) => !entry)) return 'outdated';
     return 'configured';
   } catch {
     return 'missing';
   }
+}
+
+function hookSettingsJson(): string {
+  return JSON.stringify({ hooks: Object.fromEntries(CLAUDE_HOOKS.map(({ name, event, matcher }) =>
+    [name, [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: claudeHookCommand(event) }] }]])) });
 }
 
 const server = new McpServer({
@@ -121,12 +128,12 @@ server.registerTool(
       if (hookStatus === 'missing') {
         lines.push('', 'Auto-detection hooks are not configured. To enable automatic skill run tracking,');
         lines.push('add to .claude/settings.json:');
-        lines.push(`  { "hooks": { "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": ${JSON.stringify(claudeHookCommand('pre-hook'))} }] }],`);
-        lines.push(`    "PostToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": ${JSON.stringify(claudeHookCommand('post-hook'))} }] }] } }`);
+        lines.push(`  ${hookSettingsJson()}`);
         lines.push('Or run `npx skill-loop init` interactively to set this up.');
       } else if (hookStatus === 'outdated') {
-        lines.push('', 'Auto-detection hooks use the old "Skill" matcher. Update matcher to ".*" in .claude/settings.json for full auto-detection.');
-        lines.push('Or run `npx skill-loop init` to upgrade automatically.');
+        lines.push('', 'Auto-detection hooks are out of date, so some runs and failures are not logged.');
+        lines.push('Run `npx skill-loop init`, or set .claude/settings.json hooks to:');
+        lines.push(`  ${hookSettingsJson()}`);
       }
 
       return { content: [{ type: 'text' as const, text: lines.join('\n') }] };
@@ -267,7 +274,7 @@ server.registerTool(
 
       const lines: string[] = [];
       if (result.applied.length > 0) {
-        lines.push(`Applied ${result.applied.length} fix(es):`);
+        lines.push(`Applied ${result.applied.length} fix(es), unmeasured:`);
         for (const a of result.applied) {
           lines.push(`  ${a.skillName} — ${a.changeType}`);
         }
@@ -591,7 +598,7 @@ server.registerTool(
       taskContext: z
         .string()
         .optional()
-        .describe('What the user was trying to do (max 200 chars)'),
+        .describe('What the user asked for. Failed and partial runs keep it in full, to build test cases'),
       errorDetail: z
         .string()
         .optional()
@@ -625,11 +632,12 @@ server.registerTool(
       skillVersion: skill.version,
       timestamp: new Date().toISOString(),
       platform: 'cli',
-      taskContext: (taskContext ?? 'logged via MCP').slice(0, 200),
+      taskContext: scrubCredentials(taskContext ?? 'logged via MCP').slice(0, 200),
+      input: inputForOutcome(outcome as RunOutcome, taskContext),
       taskTags: [],
       outcome: outcome as RunOutcome,
       errorType: errorDetail ? 'runtime_error' : undefined,
-      errorDetail: errorDetail?.slice(0, 500),
+      errorDetail: errorDetail && scrubCredentials(errorDetail).slice(0, 500),
       durationMs: -1,
     };
 
@@ -696,11 +704,11 @@ server.registerTool(
     const hookStatus = await checkHookStatus(projectRoot);
     if (hookStatus === 'missing') {
       lines.push('', 'To enable auto-detection, add hooks to .claude/settings.json:');
-      lines.push(`  { "hooks": { "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": ${JSON.stringify(claudeHookCommand('pre-hook'))} }] }],`);
-      lines.push(`    "PostToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": ${JSON.stringify(claudeHookCommand('post-hook'))} }] }] } }`);
+      lines.push(`  ${hookSettingsJson()}`);
       lines.push('Or run `npx skill-loop init` interactively to set this up.');
     } else if (hookStatus === 'outdated') {
-      lines.push('', 'Hooks detected but using old "Skill" matcher. Update to ".*" for full auto-detection.');
+      lines.push('', 'Auto-detection hooks are out of date. Run `npx skill-loop init`, or set them to:');
+      lines.push(`  ${hookSettingsJson()}`);
     } else {
       lines.push('', 'Auto-detection hooks are configured.');
     }
@@ -957,7 +965,7 @@ server.registerTool(
       lines.push('', `Applied (${result.applied.length}):`);
       for (const a of result.applied) {
         lines.push(`  ${a.id.slice(0, 8)} on branch ${a.branchName}`);
-        lines.push(`  Evaluate with: skill_loop_evaluate(amendmentId: "${a.id}")`);
+        lines.push(`  Evaluate with: skill_loop_evaluate(amendmentId: "${a.id}", replay: {...}). It needs test cases and a runner: see docs/replay.md`);
       }
     }
 
@@ -969,42 +977,66 @@ server.registerTool(
   }
 );
 
-// ─── Tool: skill_loop_evaluate ────────────────────────────────────
+// ─── Tools: measured replay ──────────────────────────────────────
+
+const replaySchema = z.object({
+  fixturesDir: z.string().min(1).describe('Trusted fixture directory containing suite.json'),
+  runnerArgv: z.array(z.string()).min(1).describe('Explicit trusted runner executable and arguments; runs locally with host permissions'),
+  repetitions: z.number().int().min(1).max(5).optional(),
+  timeoutMs: z.number().int().min(100).max(120000).optional(),
+  requestedModel: z.string().min(1).optional(),
+});
+
+function replayOptions(projectRoot: string, telemetryDir: string, value: z.infer<typeof replaySchema>) {
+  const [executable, ...args] = value.runnerArgv;
+  return {
+    ...value,
+    fixturesDir: resolve(projectRoot, value.fixturesDir),
+    runnerArgv: [executable.includes('/') || executable.includes('\\') ? resolve(projectRoot, executable) : executable, ...args],
+    reportDir: join(telemetryDir, 'evaluations'),
+  };
+}
 
 server.registerTool(
   'skill_loop_evaluate',
   {
     title: 'Evaluate Amendment',
-    description:
-      'Evaluate a proposed skill amendment. Scores the amendment against the baseline success rate and accepts or rejects it. Accepted amendments should be reviewed by the user before merging the branch.',
+    description: 'Measure a proposed amendment using explicit paired replay. Missing snapshots, fixtures, or a runner are inconclusive. Acceptance never merges or installs; branches are preserved.',
     inputSchema: z.object({
-      amendmentId: z
-        .string()
-        .describe('The amendment ID to evaluate (from skill_loop_amend output)'),
+      amendmentId: z.string().describe('Full amendment ID from skill_loop_amend'),
+      replay: replaySchema.optional().describe('Explicit runner and frozen fixtures; omission performs no replay'),
     }),
   },
-  async ({ amendmentId }) => {
+  async ({ amendmentId, replay }) => {
     const projectRoot = getProjectRoot();
     const config = await loadConfig(projectRoot);
     const telemetryDir = join(projectRoot, config.telemetryDir);
+    const result = await new Evaluator(projectRoot, telemetryDir, config).evaluate(
+      amendmentId, replay ? replayOptions(projectRoot, telemetryDir, replay) : undefined,
+    );
+    return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }], isError: result.status !== 'accepted' };
+  }
+);
 
-    const evaluator = new Evaluator(projectRoot, telemetryDir, config);
-    const result = await evaluator.evaluate(amendmentId);
-
-    const lines = [
-      `Amendment: ${amendmentId.slice(0, 8)}`,
-      `Baseline:  ${(result.baselineScore * 100).toFixed(1)}%`,
-      `Score:     ${(result.evaluationScore * 100).toFixed(1)}%`,
-      `Evidence:  ${result.evaluationRunCount} runs`,
-      `Result:    ${result.passed ? 'ACCEPTED' : 'REJECTED'}`,
-      `Reason:    ${result.reason}`,
-    ];
-
-    if (result.passed) {
-      lines.push('', 'Review the amendment branch and merge when ready.');
+server.registerTool(
+  'skill_loop_replay',
+  {
+    title: 'Compare Agent or Skill Definitions',
+    description: 'Compare explicitly selected definition files against frozen fixtures using a trusted runner. Writes a local evidence report, never installs a candidate. Runner processes have host permissions; only invoke within authorized execution scope.',
+    inputSchema: z.object({ baseline: z.string().min(1), candidate: z.string().min(1), skillPath: z.string().min(1).optional().describe('Relative injection path; defaults to baseline filename'), replay: replaySchema }),
+  },
+  async ({ baseline, candidate, skillPath, replay }) => {
+    const projectRoot = getProjectRoot();
+    const config = await loadConfig(projectRoot);
+    const paths = [resolve(projectRoot, baseline), resolve(projectRoot, candidate)];
+    for (const path of paths) {
+      const info = await stat(path);
+      if (!info.isFile() || info.size > 262144) throw new Error('Definitions must be regular files of at most 256 KiB.');
     }
-
-    return { content: [{ type: 'text' as const, text: lines.join('\n') }] };
+    const [baselineContent, candidateContent] = await Promise.all(paths.map(path => readFile(path, 'utf8')));
+    const result = await replaySkillPair({ baselineContent, candidateContent, skillPath: skillPath ?? basename(paths[0]) },
+      { ...replayOptions(projectRoot, join(projectRoot, config.telemetryDir), replay), improvementMin: config.thresholds.amendmentImprovementMin });
+    return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }], isError: result.status !== 'accepted' };
   }
 );
 
@@ -1015,10 +1047,10 @@ server.registerTool(
   {
     title: 'List Amendments',
     description:
-      'List all proposed, accepted, rejected, and rolled-back amendments. Shows the amendment history for tracking skill improvements over time.',
+      'List proposed, replay-accepted, applied-unmeasured, rejected, and rolled-back amendments. Shows the amendment history for tracking skill improvements over time.',
     inputSchema: z.object({
       status: z
-        .enum(['proposed', 'evaluating', 'accepted', 'rejected', 'rolled_back'])
+        .enum(['proposed', 'evaluating', 'accepted', 'applied_unmeasured', 'rejected', 'rolled_back'])
         .optional()
         .describe('Filter by amendment status'),
     }),
@@ -1071,7 +1103,7 @@ server.registerTool(
   {
     title: 'Apply Skill Fixes',
     description:
-      'Apply previously proposed skill fixes in-place. Run skill_loop with action "fix" first to generate proposals, then use this tool to apply selected ones. Creates backups before modifying files. Use proposalIds to apply specific fixes, or severity/changeType filters for bulk apply.',
+      'Apply previously proposed skill fixes in-place. Run skill_loop with action "fix" first to generate proposals, then use this tool to apply selected ones. Creates backups before modifying files and records applied_unmeasured, not replay acceptance. Use proposalIds to apply specific fixes, or severity/changeType filters for bulk apply.',
     inputSchema: z.object({
       proposalIds: z
         .array(z.string())
@@ -1119,7 +1151,7 @@ server.registerTool(
 
     const lines: string[] = [];
     if (result.applied.length > 0) {
-      lines.push(`Applied ${result.applied.length} fix(es):`);
+      lines.push(`Applied ${result.applied.length} fix(es), unmeasured:`);
       for (const a of result.applied) {
         lines.push(`  ${a.skillName} — ${a.changeType}`);
       }

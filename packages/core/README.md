@@ -67,7 +67,7 @@ const result = await inspector.inspect();
 - **Telemetry** -- Append-only run logging to local JSONL files
 - **Inspector** -- Finds failure patterns, staleness, content drift, dead skills
 - **Amender** -- Proposes targeted SKILL.md patches on isolated git branches
-- **Evaluator** -- Tests amendments against baseline data before merging
+- **Evaluator** -- Measures snapshotted amendments with explicit paired replay; missing evidence is inconclusive
 - **Adapters** -- Pre/post hook handlers for Claude Code, plus `logSkillRun()` for any platform
 
 ## Platform adapters
@@ -132,3 +132,23 @@ See the [GitHub repository](https://github.com/stylusnexus/skill-loop) for compl
 ## License
 
 MIT
+
+## Replay API
+
+```ts
+import { replaySkillPair } from '@stylusnexus/skill-loop';
+const result = await replaySkillPair({
+  baselineContent: original, candidateContent: candidate,
+  skillPath: '.claude/agents/reviewer.md',
+}, {
+  fixturesDir: '/absolute/suite', runnerArgv: ['/absolute/trusted-adapter'],
+  reportDir: '/absolute/local-reports', repetitions: 2, requestedModel: 'native-model-id',
+});
+```
+
+`Evaluator.evaluate(id, options?)` uses proposal-time snapshots. Without options or
+legacy snapshots it returns `status: 'inconclusive'`, nullable scores, and no status
+mutation. `replaySkillPair` supports `exact-output` and `exact-files` fixtures.
+Reports retain hashes, individual trials, observed metrics, and unknown usage.
+Acceptance requires completed, correct improvement without fixture regressions;
+it never installs or merges. See [the full replay contract](../../docs/replay.md).

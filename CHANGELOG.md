@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- A process diagram, a data model diagram and a test record in `docs/`.
+- `skill-loop fixture <run-id>`: builds a test case from a failed run. Failed runs now save the earlier requests and a git snapshot of the files.
+- Paired replay: `evaluate` and `replay` run the old and new skill on fixed test cases and compare pass rates.
+- Failed and partial runs keep your request (`input` in `runs.jsonl`, up to 16,000 characters) so you can write test cases from it. It stays on your machine and is never synced.
+- `thresholds.minFailedRuns` (default 3): with fewer failed runs, `evaluate` reports not enough data.
+
+### Fixed
+- Credential redaction now covers names such as `ANTHROPIC_API_KEY`, bearer headers and common token shapes, in every logged field. It cannot find every secret.
+- A skill whose steps failed was logged as a success. The Claude Code hooks now record failed tools and close a run when the reply ends. Run `skill-loop init` again to add the new hooks.
+
+### Changed
+- A failed tool marks the latest skill run in the reply as failed, even if Claude then recovers. An interrupted reply is logged as `unknown`.
+- `evaluate` no longer estimates a score from the type of fix. It needs test cases and a runner.
+
 ## [0.3.5] - 2026-12-10
 
 ### Changed

@@ -2,7 +2,7 @@
 
 Self-improving skills for AI coding tools.
 
-Skills are static prompt files. Codebases are not. **skill-loop** closes the feedback loop so skills improve automatically when they degrade.
+Skills are static prompt files. Codebases are not. **skill-loop** closes the feedback loop so you can find degraded skills and fix them with evidence.
 
 ```
 SKILL --> RUN --> OBSERVE --> INSPECT --> FIX
@@ -10,13 +10,75 @@ SKILL --> RUN --> OBSERVE --> INSPECT --> FIX
   +---------------------------------------+
 ```
 
+## What it is
+
+A *skill* is a text file of instructions that an AI coding tool follows, such as
+"how we deploy" or "how we review a pull request". In practice it is a written
+procedure that an AI carries out.
+
+Procedures go out of date. A script moves, a setting is now required, or a step
+stops working. The AI keeps following the old text, and often nobody notices that
+the same step fails again and again.
+
+**skill-loop** records how each skill performs, shows which ones are failing or
+out of date, proposes a change to the file, and can test that change before you
+accept it. It is a command-line tool and an MCP server. Its records stay on your
+machine.
+
+## Why it helps: process improvement
+
+skill-loop applies the Plan-Do-Check-Act cycle to the procedures your AI follows.
+
+| Step | What skill-loop does | What you get |
+|---|---|---|
+| Do | Logs each skill run and any failed tool | A record instead of a memory |
+| Check | Flags high failure rates, missing files and unused skills | A short list of what to fix first |
+| Plan | Proposes a change, based on the failed runs | A concrete edit to review |
+| Act | Tests the old and new skill on the same cases, or applies the change with a backup | A verdict you can trace, and an undo |
+
+It is useful when:
+
+- A team shares skills, and one person's broken step affects everyone.
+- The code changes faster than the instructions that describe it.
+- You want evidence that an edit to a skill helped, not an impression.
+
+It is less useful for a skill that you run rarely. `evaluate` needs at least 3
+failed runs before it gives a verdict.
+
+## How it works, in pictures
+
+![The skill-loop cycle: log, inspect, propose, test, accept or reject](docs/processes/skill-loop-cycle.png)
+
+- [Process diagram and its notes](docs/processes/README.md)
+- [Data model: what is stored, and how it relates](docs/erd/README.md)
+
 ## What it does
 
-1. **Observe** -- Automatically detects and logs skill usage via tiered confidence scoring -- no explicit logging required
-2. **Inspect** -- Detects failure patterns, staleness (dead file references), content drift, routing errors, and usage trends
-3. **Amend** -- Proposes targeted SKILL.md patches grounded in evidence from past runs
-4. **Evaluate** -- Tests amendments against recent failure cases on a git branch before any human sees a PR
-5. **Update/Rollback** -- Merges improvements via PR; rolls back if post-merge monitoring shows regression
+1. **Observe**: Logs skill runs through Claude Code hooks, or when a tool or person reports them. A failed run keeps your request.
+2. **Inspect**: Finds failure patterns, missing file references, content drift, routing errors and usage trends.
+3. **Amend**: Proposes targeted `SKILL.md` changes based on past runs.
+4. **Evaluate**: Runs the old and new skill on fixed test cases, with a runner and model that you choose.
+5. **Apply or roll back**: Applies the changes you choose, backs up the original files and restores them on request.
+
+## Privacy
+
+When a skill run fails, skill-loop keeps a local copy of your project files so the
+failure can be rerun. It skips common secret files. Read [SECURITY.md](SECURITY.md)
+for the list and the limits.
+
+## What it does not do
+
+- Its proposed changes are simple templates, not written by a model. In our tests,
+  none passed replay. Treat them as a starting point.
+- It does not judge the quality of an answer. Automatic logging sees failed tools, not wrong results.
+- It does not write expected results. `skill-loop fixture` builds a test case from
+  a failed run, and you say what the right result is.
+- It does not include a runner for a real model. See [replay](docs/replay.md).
+- It does not merge or publish anything.
+
+See the [test record](docs/testing.md) for what is proven and what is not. The
+failure capture and replay described here are in version 0.4.0, which is not yet
+on npm.
 
 ## Packages
 
@@ -259,7 +321,8 @@ For programmatic use, individual tools are also available:
 | `skill_loop_runs` | Query run history, filter by skill name or outcome |
 | `skill_loop_inspect` | Analyze run patterns, detect staleness, flag degrading skills |
 | `skill_loop_amend` | Propose SKILL.md fixes (legacy branch mode) |
-| `skill_loop_evaluate` | Score an amendment against baseline and accept/reject |
+| `skill_loop_evaluate` | Measure a snapshotted amendment; absent replay evidence is inconclusive |
+| `skill_loop_replay` | Compare selected agent or skill definition files without installing either |
 | `skill_loop_amendments` | List amendment history with status filter |
 
 ## How it works
@@ -341,6 +404,8 @@ Create `skill-loop.config.json` in your project root (all fields optional):
 | `detection.confidenceWeights` | `{ explicit: 1.0, read_skill_file: 0.9, tool_fingerprint: 0.6, file_overlap: 0.5 }` | Confidence per method |
 | `detection.logBelowThreshold` | `false` | Log sub-threshold detections to `runs-debug.jsonl` for tuning |
 
+`thresholds.minFailedRuns` (default `3`) sets how many failed runs `evaluate` needs before it gives a verdict.
+
 ## CLI reference
 
 ```bash
@@ -354,7 +419,8 @@ npx skill-loop --help
 | `log <skill> <outcome>` | Manually log a skill run |
 | `inspect` | Full analysis with pattern detection and staleness scoring |
 | `amend` | Generate amendments for flagged skills |
-| `evaluate <id>` | Test a proposed amendment against recent failures |
+| `evaluate <id>` | Measure a snapshotted amendment using explicit paired replay |
+| `replay` | Compare baseline/candidate files on frozen fixtures |
 | `rollback <id>` | Revert a merged amendment via `git revert` |
 | `gc` | Prune runs older than `maxRunAgeDays` |
 | `sessions` | Show active detection sessions |
@@ -485,3 +551,13 @@ If you have a skill named `loop`, Claude may match `skill-loop` as `Skill(loop)`
 ## License
 
 MIT
+
+## Paired replay
+
+`evaluate` no longer assigns estimated bonuses to proposed changes. It needs exact
+proposal-time snapshots, frozen fixtures, and an explicit trusted runner. Missing
+evidence is inconclusive; branches remain intact. Standalone `replay` also compares
+agent definitions. See [the protocol and runnable example](docs/replay.md).
+
+Run `npm test`, `npm run lint`, and `npm run test:cli` for core checks, typechecking,
+and the real subprocess CLI smoke. In-place fixes remain applied but unevaluated.
