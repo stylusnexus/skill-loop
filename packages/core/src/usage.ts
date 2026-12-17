@@ -2,7 +2,7 @@ import { appendFile, mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 
 /** One use of a skill. Nothing about what was asked is kept. */
 export interface UsageEvent {
@@ -38,6 +38,8 @@ export const HISTORY_FOLDERS: Record<Exclude<HistorySource, 'other'>, string> = 
 
 interface Installed {
   name: string;
+  /** Also answers to the name written in the skill file. */
+  alias?: string;
   source: SkillUsage['source'];
   installedAt: number;
 }
@@ -60,14 +62,15 @@ export async function recordFromHook(
   home: string,
   input: { tool_name?: string; tool_input?: Record<string, unknown>; prompt?: string; cwd?: string },
 ): Promise<void> {
-  if (input.tool_name !== 'Skill' && input.prompt === undefined) return;
+  // Runs on every prompt in every project: leave early unless it can be a skill.
+  if (input.tool_name !== 'Skill' && !input.prompt?.startsWith('/')) return;
   await startTracking(home);
   const cwd = input.cwd ?? process.cwd();
   let skill = input.tool_name === 'Skill' ? input.tool_input?.skill : undefined;
   const command = /^\/([\w.:-]+)/.exec(input.prompt ?? '')?.[1];
   if (command) skill = match(command, await installedSkills(home, cwd))?.name;
   if (typeof skill !== 'string') return;
-  await append(home, { skill, at: new Date().toISOString(), project: basename(cwd) });
+  await append(home, { skill, at: new Date().toISOString(), project: basename(await projectRootOf(cwd, home)) });
 }
 
 async function readUsage(home: string): Promise<{ since: string | null; events: UsageEvent[] }> {
@@ -85,17 +88,44 @@ async function readUsage(home: string): Promise<{ since: string | null; events: 
   return { since, events };
 }
 
-async function skillsIn(dir: string, source: Installed['source'], prefix = '', installedAt?: number): Promise<Installed[]> {
+/** When a plugin skill first appeared, judged from the versions still cached. */
+async function firstSeen(installPath: string, name: string, fallback: number): Promise<number> {
+  if (!installPath.includes(`${sep}cache${sep}`)) return fallback;
+  const versions = await readdir(dirname(installPath)).catch(() => [] as string[]);
+  const times = await Promise.all(versions.map(v =>
+    stat(join(dirname(installPath), v, 'skills', name, 'SKILL.md')).then(i => i.mtimeMs, () => Infinity)));
+  return Math.min(fallback, ...times);
+}
+
+async function skillsIn(dir: string, source: Installed['source'], prefix = '', plugin?: { path: string; installedAt: number }): Promise<Installed[]> {
   const found: Installed[] = [];
   for (const name of await readdir(dir).catch(() => [] as string[])) {
-    const info = await stat(join(dir, name, 'SKILL.md')).catch(() => null);
-    if (info) found.push({ name: prefix + name, source, installedAt: installedAt ?? info.mtimeMs });
+    const file = join(dir, name, 'SKILL.md');
+    const info = await stat(file).catch(() => null);
+    if (!info) continue;
+    const declared = /^name:\s*["']?([\w.:-]+)/m.exec(await readFile(file, 'utf8').catch(() => ''))?.[1];
+    // An update can add a skill to a plugin installed long ago.
+    const installedAt = plugin
+      ? Math.max(plugin.installedAt || 0, await firstSeen(plugin.path, name, info.mtimeMs))
+      : info.mtimeMs;
+    found.push({ name: prefix + name, alias: declared && declared !== name ? prefix + declared : undefined, source, installedAt });
   }
   return found;
 }
 
+/** The nearest folder up from here that holds project skills or a repository. */
+async function projectRootOf(cwd: string, home: string): Promise<string> {
+  for (let dir = cwd; dir !== dirname(dir) && dir !== home; dir = dirname(dir)) {
+    for (const marker of [join('.claude', 'skills'), '.git']) {
+      if (await stat(join(dir, marker)).catch(() => null)) return dir;
+    }
+  }
+  return cwd;
+}
+
 /** Personal, project and plugin skills. */
-async function installedSkills(home: string, projectRoot: string): Promise<Installed[]> {
+async function installedSkills(home: string, cwd: string): Promise<Installed[]> {
+  const projectRoot = await projectRootOf(cwd, home);
   const skills = [
     ...await skillsIn(join(projectRoot, '.claude', 'skills'), 'project'),
     ...await skillsIn(join(home, '.claude', 'skills'), 'personal'),
@@ -108,7 +138,7 @@ async function installedSkills(home: string, projectRoot: string): Promise<Insta
       // A plugin installed for one project is not loaded in the others.
       if (!install.installPath || (install.projectPath && install.projectPath !== projectRoot)) continue;
       skills.push(...await skillsIn(join(install.installPath, 'skills'), 'plugin', `${key.split('@')[0]}:`,
-        install.installedAt ? Date.parse(install.installedAt) : undefined));
+        { path: install.installPath, installedAt: Date.parse(install.installedAt ?? '') }));
     }
   }
   return [...new Map(skills.map(s => [s.name, s])).values()];
@@ -116,9 +146,9 @@ async function installedSkills(home: string, projectRoot: string): Promise<Insta
 
 /** Exact name, or the only plugin skill with that short name. */
 function match(name: string, skills: Installed[]): Installed | undefined {
-  const exact = skills.find(s => s.name === name);
+  const exact = skills.find(s => s.name === name) ?? skills.find(s => s.alias === name);
   if (exact) return exact;
-  const short = skills.filter(s => s.name.endsWith(`:${name}`));
+  const short = skills.filter(s => s.name.endsWith(`:${name}`) || s.alias?.endsWith(`:${name}`));
   return short.length === 1 ? short[0] : undefined;
 }
 
@@ -203,10 +233,13 @@ async function sessionFiles(dir: string): Promise<string[]> {
 
 /** Reads past sessions. Call only when the user chose to. */
 export async function readHistory(source: HistorySource, folder?: string): Promise<UsageEvent[]> {
+  if (source === 'gemini') throw new Error('Gemini sessions cannot be read yet.');
   const dir = folder ?? (source === 'other' ? undefined : HISTORY_FOLDERS[source]);
   if (!dir) throw new Error('Give the folder to read.');
   const events: UsageEvent[] = [];
-  for (const file of await sessionFiles(dir)) {
+  const files = await sessionFiles(dir);
+  if (files.length === 0) throw new Error(`No session files (.jsonl) in ${dir}.`);
+  for (const file of files) {
     let project = basename(dirname(file));
     for await (const line of createInterface({ input: createReadStream(file), crlfDelay: Infinity })) {
       if (!line.includes('SKILL.md') && !line.includes('"Skill"') && !line.includes('<command-name>') && !line.includes('"session_meta"') && !line.includes('"turn_context"')) continue;
@@ -215,7 +248,8 @@ export async function readHistory(source: HistorySource, folder?: string): Promi
       const cwd = record?.cwd ?? record?.payload?.cwd;
       if (typeof cwd === 'string') project = basename(cwd);
       for (const skill of skillsInRecord(record)) {
-        if (record.timestamp) events.push({ skill, at: record.timestamp, project });
+        const at = new Date(record.timestamp ?? NaN);
+        if (!Number.isNaN(at.getTime())) events.push({ skill, at: at.toISOString(), project });
       }
     }
   }

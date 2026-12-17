@@ -67,6 +67,44 @@ describe('which skills go unused', () => {
     expect(lines[0].project).toBe('client-a');
   });
 
+  it('treats a skill a plugin update just added as new', async () => {
+    const plugin = join(base, 'plugins/cache/market/draw');
+    await skill(join(plugin, '1.0/skills/diagram'), 200);
+    await skill(join(plugin, '2.0/skills/diagram'), 1);
+    await skill(join(plugin, '2.0/skills/added'), 1);
+    await put(join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ plugins: { 'draw@market': [{ installPath: join(plugin, '2.0'), installedAt: ago(200).toISOString() }] } }));
+    await startTracking(home, ago(100));
+    expect(await status('draw:diagram')).toBe('unused');
+    expect(await status('draw:added')).toBe('too-new');
+  });
+
+  it('matches the name in the skill file as well as the folder name', async () => {
+    await put(join(home, '.claude/skills/video/SKILL.md'), '---\nname: youtube\n---\n');
+    await startTracking(home, ago(100));
+    await recordFromHook(home, { prompt: '/youtube x', cwd: project });
+    expect(await status('video')).toBe('used');
+  });
+
+  it('finds project skills from a subfolder', async () => {
+    await skill(join(project, '.claude/skills/ship'));
+    await mkdir(join(project, 'packages/core'), { recursive: true });
+    await recordFromHook(home, { prompt: '/ship', cwd: join(project, 'packages/core') });
+    expect((await report()).skills.find(s => s.name === 'ship')).toMatchObject({ uses: 1, projects: ['project-b'] });
+  });
+
+  it('turns number times into dates and skips unreadable ones', async () => {
+    const use = (timestamp: unknown) => JSON.stringify({ timestamp, type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'deploy' } }] } });
+    const at = ago(5).getTime();
+    await put(join(base, 'other/s.jsonl'), [use(at), use('soon')].join('\n'));
+    expect((await readHistory('other', join(base, 'other'))).map(e => e.at)).toEqual([new Date(at).toISOString()]);
+  });
+
+  it('says so instead of finding nothing in a folder it cannot read', async () => {
+    await put(join(base, 'gem/logs.json'), '[]');
+    await expect(readHistory('other', join(base, 'gem'))).rejects.toThrow(/No session files/);
+    await expect(readHistory('gemini')).rejects.toThrow(/cannot be read yet/);
+  });
+
   it('reads Claude history: skill calls and typed commands', async () => {
     const at = ago(5).toISOString();
     await put(join(home, '.claude/projects/p/s.jsonl'), [

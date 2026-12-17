@@ -1057,32 +1057,40 @@ server.registerTool(
       readHistory: z.enum(['claude', 'codex', 'gemini', 'other']).optional()
         .describe('Also read past sessions of this tool'),
       folder: z.string().optional().describe('Session folder, required for "other"'),
-      userConfirmed: z.boolean().optional()
-        .describe('True only after the user agreed to have that folder read'),
     }),
   },
-  async ({ days, readHistory: source, folder, userConfirmed }) => {
+  async ({ days, readHistory: source, folder }) => {
     let history;
     if (source) {
       const dir = folder ?? (source === 'other' ? undefined : HISTORY_FOLDERS[source]);
       if (!dir) return { content: [{ type: 'text' as const, text: 'Ask the user for the folder to read.' }], isError: true };
-      const allowed = server.server.getClientCapabilities()?.elicitation
-        ? (await server.server.elicitInput(
-            { message: `Read your past sessions in ${dir} to count skill use? Only skill names, times and project folder names are used.`, requestedSchema: { type: 'object', properties: {} } },
-            { timeout: 10 * 60 * 1000 }
-          )).action === 'accept'
-        : userConfirmed === true;
-      if (!allowed) {
+      // Consent must come from the user, so never from a tool argument.
+      if (!server.server.getClientCapabilities()?.elicitation) {
+        const command = `skill-loop usage --read-history ${source}${folder ? ` "${folder}"` : ''}`;
+        return {
+          content: [{ type: 'text' as const, text: `This app cannot ask the user. To read past sessions, they can run: ${command}` }],
+          isError: true,
+        };
+      }
+      const answer = await server.server.elicitInput(
+        { message: `Read your past sessions in ${dir} to count skill use? Only skill names, times and project folder names are used.`, requestedSchema: { type: 'object', properties: {} } },
+        { timeout: 10 * 60 * 1000 }
+      );
+      if (answer.action !== 'accept') {
         return {
           content: [{ type: 'text' as const, text: `The user has not agreed to have ${dir} read.` }],
           isError: true,
         };
       }
-      history = await readHistory(source, dir);
+      try {
+        history = await readHistory(source, dir);
+      } catch (e) {
+        return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true };
+      }
     }
     const report = await usageReport({ projectRoot: getProjectRoot(), days, history });
     const note = report.countingSince
-      ? ''
+      ? 'Counts cover only Claude Code hooks and the sessions read now. A skill used in another app can look unused.\n'
       : 'Nothing has been counted yet, so no skill is called unused. `skill-loop init` can turn counting on.\n';
     return {
       content: [{ type: 'text' as const, text: note + JSON.stringify(report, null, 2) }],

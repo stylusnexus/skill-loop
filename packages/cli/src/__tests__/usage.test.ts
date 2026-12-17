@@ -54,8 +54,14 @@ describe('skill usage over MCP', () => {
     await expect(readFile(join(home, '.skill-loop/usage.jsonl'))).rejects.toThrow();
   });
 
-  it('makes a client that cannot ask confirm first', async () => {
-    expect((await report({ readHistory: 'claude' })).result.isError).toBe(true);
-    expect((await report({ readHistory: 'claude', userConfirmed: true })).result.isError).toBeFalsy();
+  it('never takes the agent\'s word for consent', async () => {
+    const { result, text } = await report({ readHistory: 'claude', userConfirmed: true });
+    expect(result.isError).toBe(true);
+    expect(text).toContain('skill-loop usage --read-history claude');
+  });
+
+  it('reads past sessions when the user types the command', () => {
+    const out = execFileSync(process.execPath, [resolve(__dirname, '../../dist/index.js'), 'usage', '--days', '90', '--read-history', 'claude'], { env: env(), cwd: home }).toString();
+    expect(out).toMatch(/deploy.*1 use/);
   });
 });

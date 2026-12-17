@@ -14,6 +14,7 @@ function printUsage() {
   console.log('  fixture    Turn a failed run into a replay test case');
   console.log('  rollback   Revert an accepted amendment');
   console.log('  log        Manually log a skill run');
+  console.log('  usage      Show which skills are used or unused');
   console.log('  gc         Prune old runs');
   console.log('  sessions   Show active detection sessions');
   console.log('  detect     Dry-run detection against a tool call');
@@ -74,6 +75,11 @@ async function main() {
     case 'rollback': {
       const { rollbackCommand } = await import('./commands/rollback.js');
       await rollbackCommand(projectRoot, args);
+      break;
+    }
+    case 'usage': {
+      const { usageCommand } = await import('./commands/usage.js');
+      await usageCommand(projectRoot, args);
       break;
     }
     case 'gc': {
