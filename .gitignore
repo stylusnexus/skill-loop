@@ -26,3 +26,7 @@ CLAUDE.md
 .claude/settings.local.json
 docs/*
 !docs/replay.md
+!docs/testing.md
+!docs/erd/
+!docs/processes/
+docs/superpowers

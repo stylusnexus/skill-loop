@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Diagram</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;   /* white-smoke */
+      --color-ink:     #2d3142;   /* jet-black */
+      --color-muted:   #4f5d75;   /* blue-slate */
+      --color-accent:  #bf4520;   /* burnt-tangerine */
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    /* The SVG holds its readable width (min-width == the viewBox width, so the
+       type ramp is never silently scaled down). This wrapper lets a narrow
+       screen scroll the diagram instead of the whole page. */
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+    /* Paper has no scrollbar, so the local scroller would clip instead of
+       scroll. Let the diagram scale down to the sheet: smaller but whole
+       beats sharp but cut off. Must come after the svg rule above - a media
+       query adds no specificity, so a later plain rule would win. */
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Process · skill-loop</p>
+    <h1>How a skill gets better</h1>
+
+    <!-- Replace skill-loop-cycle with a unique slug for this diagram before export. -->
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 740" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="skill-loop-cycle-title skill-loop-cycle-desc">
+        <title id="skill-loop-cycle-title">How a skill gets better</title>
+        <desc id="skill-loop-cycle-desc">Runs are logged, weak skills get a proposed fix, and replay on test cases decides whether the fix is better.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+
+          <!-- OPTIONAL: dot-pattern background. Uncomment the <pattern> and the second <rect> below if you want the dotted paper look. -->
+          <!--
+          <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+            <circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/>
+          </pattern>
+          -->
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <!-- <rect width="100%" height="100%" fill="url(#dots)" opacity="0.55"/> -->
+
+        <path d="M480 104 V152" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/><path d="M600 184 H680" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/><path d="M480 216 V236" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/><path d="M480 332 V384" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/><path d="M480 448 V484" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/><path d="M360 284 H168 Q160 284 160 292 V400" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/><path d="M360 532 H168 Q160 532 160 524 V464" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/><path d="M600 532 H680" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/><path d="M480 580 V640" fill="none" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arrow-accent)"/><path d="M600 672 H924 Q932 672 932 664 V80 Q932 72 924 72 H600" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/><rect x="608.0" y="167" width="64" height="12" fill="#f5f5f5"/><text x="640" y="176" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="500" fill="#4f5d75" text-anchor="middle">APPLY NOW</text><rect x="490.0" y="353" width="28" height="12" fill="#f5f5f5"/><text x="504" y="362" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="500" fill="#4f5d75" text-anchor="middle">YES</text><rect x="253.0" y="267" width="22" height="12" fill="#f5f5f5"/><text x="264" y="276" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="500" fill="#4f5d75" text-anchor="middle">NO</text><rect x="238.0" y="515" width="52" height="12" fill="#f5f5f5"/><text x="264" y="524" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="500" fill="#4f5d75" text-anchor="middle">UNCLEAR</text><rect x="629.0" y="515" width="22" height="12" fill="#f5f5f5"/><text x="640" y="524" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="500" fill="#4f5d75" text-anchor="middle">NO</text><rect x="490.0" y="605" width="28" height="12" fill="#f5f5f5"/><text x="504" y="614" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="500" fill="#4f5d75" text-anchor="middle">YES</text><rect x="734.0" y="655" width="64" height="12" fill="#f5f5f5"/><text x="766" y="664" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="500" fill="#4f5d75" text-anchor="middle">NEXT RUNS</text><rect x="360" y="40" width="240" height="64" rx="6" fill="#ffffff" stroke="#2d3142"/><text x="480.0" y="68" font-family="'Geist', system-ui, sans-serif" font-size="13" font-weight="600" fill="#2d3142" text-anchor="middle">Log runs and inspect</text><text x="480.0" y="86" font-family="'Geist Mono', ui-monospace, monospace" font-size="10" font-weight="400" fill="#4f5d75" text-anchor="middle">failing or stale skills</text><rect x="360" y="152" width="240" height="64" rx="6" fill="#ffffff" stroke="#2d3142"/><text x="480.0" y="180" font-family="'Geist', system-ui, sans-serif" font-size="13" font-weight="600" fill="#2d3142" text-anchor="middle">Propose a fix</text><text x="480.0" y="198" font-family="'Geist Mono', ui-monospace, monospace" font-size="10" font-weight="400" fill="#4f5d75" text-anchor="middle">to the skill file</text><rect x="680" y="152" width="220" height="64" rx="6" fill="#ffffff" stroke="#2d3142"/><text x="790.0" y="180" font-family="'Geist', system-ui, sans-serif" font-size="13" font-weight="600" fill="#2d3142" text-anchor="middle">Apply with backup</text><text x="790.0" y="198" font-family="'Geist Mono', ui-monospace, monospace" font-size="10" font-weight="400" fill="#4f5d75" text-anchor="middle">not measured; can undo</text><polygon points="480,236 600,284 480,332 360,284" fill="#ffffff" stroke="#2d3142"/><text x="480" y="282" font-family="'Geist', system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">3 or more</text><text x="480" y="298" font-family="'Geist', system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">failed runs?</text><rect x="360" y="384" width="240" height="64" rx="6" fill="#ffffff" stroke="#2d3142"/><text x="480.0" y="412" font-family="'Geist', system-ui, sans-serif" font-size="13" font-weight="600" fill="#2d3142" text-anchor="middle">Replay old vs new</text><text x="480.0" y="430" font-family="'Geist Mono', ui-monospace, monospace" font-size="10" font-weight="400" fill="#4f5d75" text-anchor="middle">on test cases you write</text><polygon points="480,484 600,532 480,580 360,532" fill="#ffffff" stroke="#2d3142"/><text x="480" y="530" font-family="'Geist', system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Clearly</text><text x="480" y="546" font-family="'Geist', system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">better?</text><rect x="60" y="400" width="200" height="64" rx="6" fill="#ffffff" stroke="#2d3142"/><text x="160.0" y="428" font-family="'Geist', system-ui, sans-serif" font-size="13" font-weight="600" fill="#2d3142" text-anchor="middle">No verdict</text><text x="160.0" y="446" font-family="'Geist Mono', ui-monospace, monospace" font-size="10" font-weight="400" fill="#4f5d75" text-anchor="middle">not enough evidence</text><rect x="680" y="500" width="220" height="64" rx="6" fill="#ffffff" stroke="#2d3142"/><text x="790.0" y="528" font-family="'Geist', system-ui, sans-serif" font-size="13" font-weight="600" fill="#2d3142" text-anchor="middle">Rejected</text><text x="790.0" y="546" font-family="'Geist Mono', ui-monospace, monospace" font-size="10" font-weight="400" fill="#4f5d75" text-anchor="middle">branch is kept</text><rect x="360" y="640" width="240" height="64" rx="6" fill="#ffffff" stroke="#bf4520"/><text x="480.0" y="668" font-family="'Geist', system-ui, sans-serif" font-size="13" font-weight="600" fill="#bf4520" text-anchor="middle">Accepted</text><text x="480.0" y="686" font-family="'Geist Mono', ui-monospace, monospace" font-size="10" font-weight="400" fill="#4f5d75" text-anchor="middle">you review and merge</text>
+
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
