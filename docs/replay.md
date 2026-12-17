@@ -44,6 +44,18 @@ path for routing tests. Amendment evaluation uses the snapshotted original path.
 `--reps` defaults to 2 (maximum 5); `--timeout-ms` defaults to 60000 (100–120000).
 The configured `thresholds.amendmentImprovementMin` applies to both commands.
 
+`evaluate` also needs at least `thresholds.minFailedRuns` (default 3) failed runs
+behind the amendment. With fewer, it reports not enough data and leaves the
+proposal unchanged. `replay` has no such minimum.
+
+## Test cases from failed runs
+
+Failed and partial runs keep their input in the `input` field of
+`.skill-telemetry/runs.jsonl`. Copy it into a fixture's `task` and write the
+expected result yourself. Runs logged by the Claude Code hooks hold the input of
+the tool call, which is not always your whole request. The file stays on your
+machine. It redacts `NAME=value` credentials only, so read it before you share it.
+
 ## Fixture suite
 
 A fixture directory contains `suite.json`:

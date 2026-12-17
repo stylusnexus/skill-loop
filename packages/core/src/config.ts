@@ -16,6 +16,7 @@ export const DEFAULT_CONFIG: SkillLoopConfig = {
     negativeFeedbackAlert: 0.3,
     deadSkillDays: 30,
     amendmentImprovementMin: 0.1,
+    minFailedRuns: 3,
     rollbackWindowDays: 7,
   },
   retention: {

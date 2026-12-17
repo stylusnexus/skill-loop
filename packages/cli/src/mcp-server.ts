@@ -11,11 +11,13 @@ import {
   Evaluator,
   replaySkillPair,
   loadConfig,
+  inputForOutcome,
   readJson,
   readJsonl,
   listSessions,
   computeDetectionStats,
   dryRunDetect,
+  claudeHookCommand,
 } from '@stylusnexus/skill-loop';
 import type {
   SkillRegistry,
@@ -121,8 +123,8 @@ server.registerTool(
       if (hookStatus === 'missing') {
         lines.push('', 'Auto-detection hooks are not configured. To enable automatic skill run tracking,');
         lines.push('add to .claude/settings.json:');
-        lines.push('  { "hooks": { "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": "npx --package=@stylusnexus/skill-loop skill-loop-claude pre-hook" }] }],');
-        lines.push('    "PostToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": "npx --package=@stylusnexus/skill-loop skill-loop-claude post-hook" }] }] } }');
+        lines.push(`  { "hooks": { "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": ${JSON.stringify(claudeHookCommand('pre-hook'))} }] }],`);
+        lines.push(`    "PostToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": ${JSON.stringify(claudeHookCommand('post-hook'))} }] }] } }`);
         lines.push('Or run `npx skill-loop init` interactively to set this up.');
       } else if (hookStatus === 'outdated') {
         lines.push('', 'Auto-detection hooks use the old "Skill" matcher. Update matcher to ".*" in .claude/settings.json for full auto-detection.');
@@ -591,7 +593,7 @@ server.registerTool(
       taskContext: z
         .string()
         .optional()
-        .describe('What the user was trying to do (max 200 chars)'),
+        .describe('What the user asked for. Failed and partial runs keep it in full, to build test cases'),
       errorDetail: z
         .string()
         .optional()
@@ -626,6 +628,7 @@ server.registerTool(
       timestamp: new Date().toISOString(),
       platform: 'cli',
       taskContext: (taskContext ?? 'logged via MCP').slice(0, 200),
+      input: inputForOutcome(outcome as RunOutcome, taskContext),
       taskTags: [],
       outcome: outcome as RunOutcome,
       errorType: errorDetail ? 'runtime_error' : undefined,
@@ -696,8 +699,8 @@ server.registerTool(
     const hookStatus = await checkHookStatus(projectRoot);
     if (hookStatus === 'missing') {
       lines.push('', 'To enable auto-detection, add hooks to .claude/settings.json:');
-      lines.push('  { "hooks": { "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": "npx --package=@stylusnexus/skill-loop skill-loop-claude pre-hook" }] }],');
-      lines.push('    "PostToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": "npx --package=@stylusnexus/skill-loop skill-loop-claude post-hook" }] }] } }');
+      lines.push(`  { "hooks": { "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": ${JSON.stringify(claudeHookCommand('pre-hook'))} }] }],`);
+      lines.push(`    "PostToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": ${JSON.stringify(claudeHookCommand('post-hook'))} }] }] } }`);
       lines.push('Or run `npx skill-loop init` interactively to set this up.');
     } else if (hookStatus === 'outdated') {
       lines.push('', 'Hooks detected but using old "Skill" matcher. Update to ".*" for full auto-detection.');

@@ -14,14 +14,7 @@ import type {
 } from './types.js';
 import { readJson, writeJsonAtomic } from './storage.js';
 import { TelemetryWriter } from './telemetry.js';
-
-// ─── Credential Scrubbing ─────────────────────────────────────────
-
-const CREDENTIAL_PATTERN = /\b(TOKEN|SECRET|PASSWORD|KEY|CREDENTIAL|AUTH)=[^\s]*/gi;
-
-function scrubCredentials(cmd: string): string {
-  return cmd.replace(CREDENTIAL_PATTERN, '$1=[REDACTED]');
-}
+import { scrubCredentials, prepareInput, inputForOutcome } from './run-input.js';
 
 // ─── Registry Cache ───────────────────────────────────────────────
 
@@ -289,6 +282,7 @@ async function commitSession(
     timestamp: session.startedAt,
     platform: 'claude',
     taskContext: session.taskContext,
+    input: inputForOutcome(outcome, session.input),
     taskTags: [],
     outcome,
     errorType: errorDetail ? 'runtime_error' : undefined,
@@ -463,6 +457,7 @@ export class DetectionPipeline {
       primaryMethod: detection.primarySignal.method,
       compositeConfidence: detection.compositeConfidence,
       taskContext: this.extractTaskContext(event),
+      input: prepareInput(JSON.stringify(event.tool_input)),
       signals: detection.signals,
     };
     await writeSession(this.telemetryDir, session);

@@ -84,6 +84,9 @@ export class Evaluator {
     const amendment = amendments.find(a => a.id === amendmentId);
     if (!amendment) return inconclusive(amendmentId, 'Amendment not found');
     if (amendment.status !== 'proposed') return inconclusive(amendmentId, `Amendment is already ${amendment.status}`);
+    const failed = amendment.evidence.length;
+    const needed = this.config.thresholds.minFailedRuns;
+    if (failed < needed) return inconclusive(amendmentId, `Not enough data: ${failed} failed runs, need ${needed}`);
     if (!options) return inconclusive(amendmentId, 'Replay options are required; no heuristic evaluation is available');
     const snapshot = amendment.replaySnapshot;
     if (!snapshot) return inconclusive(amendmentId, 'Amendment has no proposal-time content snapshot');

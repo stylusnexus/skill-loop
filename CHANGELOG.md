@@ -4,6 +4,30 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Paired replay: `evaluate` and `replay` run the old and new skill on fixed test cases and compare pass rates.
+- Failed and partial runs keep their full input (`input` in `runs.jsonl`, up to 16,000 characters) so you can write test cases from it. It stays on your machine and is never synced.
+- `thresholds.minFailedRuns` (default 3): with fewer failed runs, `evaluate` reports not enough data.
+
+### Changed
+- `evaluate` no longer estimates a score from the type of fix. It needs test cases and a runner.
+
+## [0.3.5] - 2026-12-10
+
+### Changed
+- Publish both packages from GitHub Actions with npm trusted publishing. The packages themselves have no code changes.
+
+## [0.3.4] - 2026-12-10
+
+### Fixed
+- Claude Code hooks no longer pay npx startup (~0.35s) on every tool call: the hook command runs an installed `skill-loop-claude` when one is on PATH and falls back to npx otherwise. Install it with `npm i -g @stylusnexus/skill-loop`.
+- Re-running `skill-loop init` shows existing npx-only hook commands and offers to update them.
+
+### Security
+- Require zod 4.6.6 or later (GHSA-mrhx-c7xc-m3w5) and update locked dependencies.
+
 ## [0.3.3] - 2026-04-09
 
 ### Fixed

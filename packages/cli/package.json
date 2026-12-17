@@ -18,9 +18,9 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@stylusnexus/skill-loop": "*",
     "@modelcontextprotocol/sdk": "^1.27.0",
-    "zod": "^3.24.0"
+    "@stylusnexus/skill-loop": "*",
+    "zod": "^4.6.7"
   },
   "license": "MIT",
   "repository": {

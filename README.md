@@ -15,7 +15,7 @@ SKILL --> RUN --> OBSERVE --> INSPECT --> FIX
 1. **Observe** -- Automatically detects and logs skill usage via tiered confidence scoring -- no explicit logging required
 2. **Inspect** -- Detects failure patterns, staleness (dead file references), content drift, routing errors, and usage trends
 3. **Amend** -- Proposes targeted SKILL.md patches grounded in evidence from past runs
-4. **Evaluate** -- Measures exact baseline/candidate definitions on frozen fixtures with an explicitly selected runner
+4. **Evaluate** -- Measures exact baseline/candidate definitions on frozen fixtures with an explicitly selected runner. It needs at least 3 failed runs, which keep their input so you can write the test cases
 5. **Update/Rollback** -- Merges improvements via PR; rolls back if post-merge monitoring shows regression
 
 ## Packages
@@ -100,8 +100,8 @@ Say **"Yes, set those up"** and Claude configures the hooks automatically:
 
 ⏺ Update(.claude/settings.json)
   Added skill-loop hooks:
-  - PreToolUse (.*): npx --package=@stylusnexus/skill-loop skill-loop-claude pre-hook
-  - PostToolUse (.*): npx --package=@stylusnexus/skill-loop skill-loop-claude post-hook
+  - PreToolUse (.*): if command -v skill-loop-claude >/dev/null 2>&1; then skill-loop-claude pre-hook; else npx --package=@stylusnexus/skill-loop skill-loop-claude pre-hook; fi
+  - PostToolUse (.*): if command -v skill-loop-claude >/dev/null 2>&1; then skill-loop-claude post-hook; else npx --package=@stylusnexus/skill-loop skill-loop-claude post-hook; fi
 
 ⏺ Done. These will run on every tool invocation, enabling
   skill-loop's auto-detection and telemetry collection.
@@ -126,17 +126,19 @@ Or configure manually in `.claude/settings.json`:
   "hooks": {
     "PreToolUse": [{
       "matcher": ".*",
-      "hooks": [{ "type": "command", "command": "npx --package=@stylusnexus/skill-loop skill-loop-claude pre-hook" }]
+      "hooks": [{ "type": "command", "command": "if command -v skill-loop-claude >/dev/null 2>&1; then skill-loop-claude pre-hook; else npx --package=@stylusnexus/skill-loop skill-loop-claude pre-hook; fi" }]
     }],
     "PostToolUse": [{
       "matcher": ".*",
-      "hooks": [{ "type": "command", "command": "npx --package=@stylusnexus/skill-loop skill-loop-claude post-hook" }]
+      "hooks": [{ "type": "command", "command": "if command -v skill-loop-claude >/dev/null 2>&1; then skill-loop-claude post-hook; else npx --package=@stylusnexus/skill-loop skill-loop-claude post-hook; fi" }]
     }]
   }
 }
 ```
 
 The hooks auto-detect skill usage via confidence scoring -- no explicit `Skill` tool call required.
+
+Hooks run on every tool call. Install the core package globally (`npm i -g @stylusnexus/skill-loop`) and the hook runs `skill-loop-claude` directly (~0.05s) instead of resolving it through npx (~0.35s) each time; without a global install it falls back to npx. Re-running `skill-loop init` offers to update older npx-only hook commands.
 
 ### Cursor
 
@@ -340,6 +342,8 @@ Create `skill-loop.config.json` in your project root (all fields optional):
 | `detection.confidenceWeights` | `{ explicit: 1.0, read_skill_file: 0.9, tool_fingerprint: 0.6, file_overlap: 0.5 }` | Confidence per method |
 | `detection.logBelowThreshold` | `false` | Log sub-threshold detections to `runs-debug.jsonl` for tuning |
 
+`thresholds.minFailedRuns` (default `3`) sets how many failed runs `evaluate` needs before it gives a verdict.
+
 ## CLI reference
 
 ```bash
@@ -454,11 +458,11 @@ Claude Code hooks require the `{ matcher, hooks: [{ type, command }] }` format. 
   "hooks": {
     "PreToolUse": [{
       "matcher": ".*",
-      "hooks": [{ "type": "command", "command": "npx --package=@stylusnexus/skill-loop skill-loop-claude pre-hook" }]
+      "hooks": [{ "type": "command", "command": "if command -v skill-loop-claude >/dev/null 2>&1; then skill-loop-claude pre-hook; else npx --package=@stylusnexus/skill-loop skill-loop-claude pre-hook; fi" }]
     }],
     "PostToolUse": [{
       "matcher": ".*",
-      "hooks": [{ "type": "command", "command": "npx --package=@stylusnexus/skill-loop skill-loop-claude post-hook" }]
+      "hooks": [{ "type": "command", "command": "if command -v skill-loop-claude >/dev/null 2>&1; then skill-loop-claude post-hook; else npx --package=@stylusnexus/skill-loop skill-loop-claude post-hook; fi" }]
     }]
   }
 }

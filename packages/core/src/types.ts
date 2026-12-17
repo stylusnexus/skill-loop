@@ -55,6 +55,8 @@ export interface SkillRun {
   platform: Platform;
   /** User's intent, truncated to 200 chars */
   taskContext: string;
+  /** Full input of a failed or partial run, kept locally for replay fixtures. Never synced. */
+  input?: string;
   /** Normalized labels for cohort analysis */
   taskTags: string[];
   outcome: RunOutcome;
@@ -111,6 +113,8 @@ export interface DetectionSession {
   primaryMethod: DetectionMethod;
   compositeConfidence: number;
   taskContext: string;
+  /** Full tool input, saved to the run only if it fails */
+  input?: string;
   signals: DetectionSignal[];
 }
 
@@ -287,6 +291,8 @@ export interface SkillLoopConfig {
     negativeFeedbackAlert: number;
     deadSkillDays: number;
     amendmentImprovementMin: number;
+    /** Failed runs needed before evaluate gives a verdict */
+    minFailedRuns: number;
     rollbackWindowDays: number;
   };
   retention: {

@@ -53,7 +53,7 @@ fs.writeFileSync(process.argv[3],JSON.stringify({schemaVersion:1,fixtureId:q.fix
   function amendment(overrides: Partial<Amendment> = {}): Amendment {
     return {
       id: 'amend-1', skillId: 'skill-1', skillVersion: 1, proposedAt: new Date().toISOString(),
-      reason: 'test', changeType: 'reference', diff: 'diff', evidence: [],
+      reason: 'test', changeType: 'reference', diff: 'diff', evidence: ['r1', 'r2', 'r3'],
       evidenceSummary: { failureRate: 0.5, sampleSize: 10, timeWindowDays: 30 },
       status: 'proposed', applyMode: 'branch', branchName: 'skill-loop/amend-example',
       branchCommit,
@@ -84,6 +84,14 @@ fs.writeFileSync(process.argv[3],JSON.stringify({schemaVersion:1,fixtureId:q.fix
     const result = await new Evaluator(dir, telemetryDir, DEFAULT_CONFIG).evaluate('amend-1', options());
     expect(result.status).toBe('inconclusive');
     expect(result.reason).toContain('malformed');
+    expect((await readJsonl<Amendment>(join(telemetryDir, 'amendments.jsonl')))[0].status).toBe('proposed');
+  });
+
+  it('reports not enough data below the minimum failed runs', async () => {
+    await appendJsonl(join(telemetryDir, 'amendments.jsonl'), amendment({ evidence: ['r1', 'r2'] }));
+    const result = await new Evaluator(dir, telemetryDir, DEFAULT_CONFIG).evaluate('amend-1', options());
+    expect(result.status).toBe('inconclusive');
+    expect(result.reason).toBe('Not enough data: 2 failed runs, need 3');
     expect((await readJsonl<Amendment>(join(telemetryDir, 'amendments.jsonl')))[0].status).toBe('proposed');
   });
 
