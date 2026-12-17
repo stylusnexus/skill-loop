@@ -533,7 +533,8 @@ export class DetectionPipeline {
 
     if (!this.shouldCloseSession(run.session, event)) return;
 
-    const outcome: RunOutcome = error ? 'failure' : 'success';
+    // A noise error says nothing about the skill: neither a failure nor a pass.
+    const outcome: RunOutcome = error ? 'failure' : event.tool_error ? 'unknown' : 'success';
     await commitSession(this.telemetryDir, run.session, outcome, error);
     await deleteRun(run);
   }

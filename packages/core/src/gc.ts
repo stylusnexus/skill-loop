@@ -1,15 +1,28 @@
 import { join } from 'node:path';
-import { writeFile } from 'node:fs/promises';
+import { writeFile, rename, rm } from 'node:fs/promises';
 import type { SkillRun, RunsIndex, SkillLoopConfig } from './types.js';
 import { dropSnapshot } from './snapshot.js';
-import { readCorrections } from './corrections.js';
-import { readJsonl, writeJsonAtomic } from './storage.js';
+import { readCorrections, type Correction } from './corrections.js';
+import { readJsonl, writeJsonAtomic, appendJsonl } from './storage.js';
 
 export interface GcResult {
   runsBefore: number;
   runsAfter: number;
   pruned: number;
   oldestRetained: string | null;
+}
+
+// Move the file aside first: a correction added meanwhile goes into a new file and is kept.
+async function pruneCorrections(telemetryDir: string, maxAgeDays: number): Promise<void> {
+  const path = join(telemetryDir, 'corrections.jsonl');
+  const oldest = new Date(Date.now() - maxAgeDays * 24 * 60 * 60 * 1000).toISOString();
+  if (!(await readCorrections(telemetryDir)).some(c => c.at < oldest)) return;
+  const aside = `${path}.gc`;
+  await rename(path, aside);
+  for (const correction of await readJsonl<Correction>(aside)) {
+    if (correction.at >= oldest) await appendJsonl(path, correction);
+  }
+  await rm(aside);
 }
 
 /**
@@ -19,12 +32,7 @@ export async function gc(telemetryDir: string, config: SkillLoopConfig): Promise
   const runsPath = join(telemetryDir, 'runs.jsonl');
   const indexPath = join(telemetryDir, 'runs-index.json');
 
-  const correctionsPath = join(telemetryDir, 'corrections.jsonl');
-  const oldest = new Date(Date.now() - config.retention.maxRunAgeDays * 24 * 60 * 60 * 1000).toISOString();
-  const corrections = await readCorrections(telemetryDir);
-  if (corrections.some(c => c.at < oldest)) {
-    await writeFile(correctionsPath, corrections.filter(c => c.at >= oldest).map(c => JSON.stringify(c) + '\n').join(''), 'utf-8');
-  }
+  await pruneCorrections(telemetryDir, config.retention.maxRunAgeDays);
 
   const allRuns = await readJsonl<SkillRun>(runsPath);
   const runsBefore = allRuns.length;

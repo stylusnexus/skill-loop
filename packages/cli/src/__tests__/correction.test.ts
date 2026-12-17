@@ -17,10 +17,17 @@ describe('recording a correction over MCP', () => {
     const client = new Client({ name: 't', version: '1' });
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [server], env: { ...process.env as Record<string, string>, HOME: join(dir, 'home'), SKILL_LOOP_PROJECT_ROOT: dir } }));
     await client.callTool({ name: 'skill_loop_log', arguments: { skillName: 'deploy', correction: 'wrong region' } });
+    const unknown = await client.callTool({ name: 'skill_loop_log', arguments: { skillName: 'nope', correction: 'x' } });
+    expect(unknown.isError).toBe(true);
     const report = await client.callTool({ name: 'skill_loop_usage', arguments: {} });
     await client.close();
     expect((report.structuredContent as any).skills[0]).toMatchObject({ name: 'deploy', corrections: 1, toolErrors: 0 });
     await expect(readFile(join(dir, '.skill-telemetry/runs.jsonl'))).rejects.toThrow();
+    const again = new Client({ name: 't', version: '1' });
+    await again.connect(new StdioClientTransport({ command: process.execPath, args: [server], env: { ...process.env as Record<string, string>, HOME: join(dir, 'home'), SKILL_LOOP_PROJECT_ROOT: dir } }));
+    await again.callTool({ name: 'skill_loop_log', arguments: { skillName: 'deploy', correction: 'still wrong', outcome: 'failure', errorDetail: 'exit 1' } });
+    await again.close();
+    expect(await readFile(join(dir, '.skill-telemetry/runs.jsonl'), 'utf8')).toContain('exit 1');
     await rm(dir, { recursive: true, force: true });
   });
 });

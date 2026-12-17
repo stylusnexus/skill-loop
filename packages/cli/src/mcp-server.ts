@@ -22,6 +22,7 @@ import {
   CLAUDE_HOOKS,
   usageReport,
   recordCorrection,
+  findInstalledSkill,
   readHistory,
   HISTORY_FOLDERS,
 } from '@stylusnexus/skill-loop';
@@ -624,6 +625,16 @@ server.registerTool(
     );
     const skill = registry?.skills.find((s) => s.name === skillName);
 
+    // Plugin skills are not in the registry, but can still be corrected.
+    if (correction) {
+      const name = skill?.name ?? await findInstalledSkill(skillName, projectRoot);
+      if (!name) {
+        return { content: [{ type: 'text' as const, text: `No installed skill is named "${skillName}".` }], isError: true };
+      }
+      await recordCorrection(telemetryDir, name, correction);
+      if (!outcome) return { content: [{ type: 'text' as const, text: `Recorded a correction for "${name}"` }] };
+    }
+
     if (!skill) {
       return {
         content: [
@@ -632,12 +643,8 @@ server.registerTool(
             text: `Skill "${skillName}" not found in registry. Run \`npx skill-loop init\` first.`,
           },
         ],
+        isError: true,
       };
-    }
-
-    if (correction) {
-      await recordCorrection(telemetryDir, skill.id, correction);
-      return { content: [{ type: 'text' as const, text: `Recorded a correction for "${skillName}"` }] };
     }
     if (!outcome) {
       return { content: [{ type: 'text' as const, text: 'Give an outcome or a correction.' }], isError: true };

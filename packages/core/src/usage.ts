@@ -159,6 +159,11 @@ function match(name: string, skills: Installed[]): Installed | undefined {
   return short.length === 1 ? short[0] : undefined;
 }
 
+/** The installed skill a name refers to, plugin skills included. */
+export async function findInstalledSkill(name: string, projectRoot: string, home = homedir()): Promise<string | null> {
+  return match(name, await installedSkills(home, projectRoot))?.name ?? null;
+}
+
 export async function usageReport(options: {
   projectRoot: string;
   days: 30 | 60 | 90;
@@ -195,7 +200,11 @@ export async function usageReport(options: {
   const errors = countByName(runs
     .filter(r => r.outcome === 'failure' && !isNoiseError(r.errorDetail ?? ''))
     .map(r => ({ skillId: r.skillId, at: r.timestamp })));
-  const corrected = countByName(await readCorrections(telemetryDir));
+  const corrected = new Map<string, number>();
+  for (const correction of await readCorrections(telemetryDir)) {
+    const name = match(correction.skill, installed)?.name;
+    if (name && Date.parse(correction.at) >= cutoff) corrected.set(name, (corrected.get(name) ?? 0) + 1);
+  }
 
   const skills = installed.map((skill): SkillUsage => {
     const uses = byName.get(skill.name) ?? [];

@@ -133,7 +133,7 @@ export class Inspector {
 
       // Flag issues
       const reasons: string[] = [];
-      const corrected = corrections.filter(c => c.skillId === skill.id && c.at >= since).length;
+      const corrected = corrections.filter(c => c.skill === skill.name && c.at >= since).length;
       if (corrected > 0) reasons.push(`You corrected this skill's output ${corrected} time(s)`);
       if (failureRate >= this.config.thresholds.failureRateAlert && totalRuns >= 3) {
         reasons.push(`Failure rate ${(failureRate * 100).toFixed(0)}% exceeds threshold ${(this.config.thresholds.failureRateAlert * 100).toFixed(0)}%`);
