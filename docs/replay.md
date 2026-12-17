@@ -88,7 +88,8 @@ whether you want a fix. Nothing is drafted until you say so.
    its failed runs.
 2. Your agent writes a new skill file.
 3. `skill_loop_propose` commits it on a separate branch. The frontmatter must not
-   change.
+   change. The skill file must be tracked by git and not reached through a
+   symlink. In clients that can ask, it is refused unless you said yes in step 1.
 4. Measure it with `skill_loop_evaluate`. You decide whether to merge.
 
 ## Fixture suite

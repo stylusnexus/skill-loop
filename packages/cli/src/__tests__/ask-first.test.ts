@@ -39,6 +39,15 @@ describe('asking before a fix is drafted', () => {
     expect(result.structuredContent).toMatchObject({ skillName: 'deploy-app' });
   });
 
+  it('refuses a proposal the user never agreed to', async () => {
+    const client = new Client({ name: 't', version: '1' }, { capabilities: { elicitation: {} } });
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [server], env: { ...process.env as Record<string, string>, SKILL_LOOP_PROJECT_ROOT: dir } }));
+    const result = await client.callTool({ name: 'skill_loop_propose', arguments: { skillName: 'deploy-app', content: 'x', reason: 'x' } });
+    await client.close();
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain('skill_loop_failures');
+  });
+
   it('gives nothing when the user says no', async () => {
     const { result } = await read('decline');
     expect(result.isError).toBe(true);

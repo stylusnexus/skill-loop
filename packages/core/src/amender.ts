@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir, copyFile, stat, readdir, unlink } from 'nod
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join, dirname, relative, resolve, isAbsolute } from 'node:path';
+import { realpath } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createUnifiedDiff } from './diff.js';
 import { scrubCredentials } from './run-input.js';
@@ -92,8 +93,24 @@ export interface FailureData {
   failures: { runId: string; timestamp: string; request: string; earlierRequests: string[]; error: string }[];
 }
 
-function frontmatterOf(content: string): string {
-  return /^---\r?\n[\s\S]*?\r?\n---/.exec(content)?.[0] ?? '';
+/** The frontmatter block, closing line included. Null if there is none. */
+function frontmatterOf(content: string): string | null {
+  return /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/.exec(content)?.[0] ?? null;
+}
+
+/**
+ * Why a file cannot be changed on a branch, or null. An untracked file stays
+ * changed on every branch, and a symlink leads to a file outside the branch.
+ */
+async function branchEditProblem(projectRoot: string, filePath: string): Promise<string | null> {
+  try {
+    const real = await realpath(join(projectRoot, filePath));
+    if (real !== resolve(await realpath(projectRoot), filePath)) return 'it is reached through a symlink';
+    await execFileAsync('git', ['ls-files', '--error-unmatch', '--', filePath], { cwd: projectRoot });
+    return null;
+  } catch {
+    return 'it is not tracked by git';
+  }
 }
 
 export class Amender {
@@ -511,10 +528,13 @@ export class Amender {
     const { skill, content, failures, runs } = await this.loadFailures(skillName);
     if (failures.length === 0) throw new Error(`${skillName} has no failed runs to fix`);
     if (newContent === content) throw new Error('The new content has no change');
-    if (frontmatterOf(newContent) !== frontmatterOf(content)) {
+    const frontmatter = frontmatterOf(content);
+    if (frontmatter === null || frontmatterOf(newContent) !== frontmatter) {
       throw new Error('The frontmatter must stay the same. It controls when the skill runs and which tools it may use.');
     }
     if (Buffer.byteLength(newContent) > MAX_PROPOSAL_BYTES) throw new Error('The new content is too large');
+    const problem = await branchEditProblem(this.projectRoot, skill.filePath);
+    if (problem) throw new Error(`Cannot change ${skill.filePath}: ${problem}`);
     const { stdout } = await execFileAsync('git', ['status', '--porcelain'], { cwd: this.projectRoot });
     if (stdout.trim()) throw new Error('Commit or stash your uncommitted changes first');
 
@@ -554,6 +574,7 @@ export class Amender {
   // ─── Branch-based apply (legacy) ────────────────────────────────
 
   private async applyOnBranch(proposal: AmendmentProposal, skill: SkillRecord): Promise<Amendment | null> {
+    if (await branchEditProblem(this.projectRoot, skill.filePath)) return null;
     // git commit includes everything already staged, so refuse a dirty tree.
     try {
       const { stdout } = await execFileAsync('git', ['status', '--porcelain'], { cwd: this.projectRoot });

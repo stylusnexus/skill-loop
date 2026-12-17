@@ -1042,6 +1042,9 @@ server.registerTool(
 
 // ─── Tools: agent-written fixes ───────────────────────────────────
 
+/** Skills the user said yes to, each good for one proposal. */
+const approvedDrafts = new Set<string>();
+
 /** Asks the user through the client. Clients that cannot ask rely on the tool description. */
 async function userWantsFix(skillName: string, failures: number): Promise<boolean> {
   if (!server.server.getClientCapabilities()?.elicitation) return true;
@@ -1089,6 +1092,7 @@ server.registerTool(
         isError: true,
       };
     }
+    approvedDrafts.add(skillName);
     return {
       content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }],
       structuredContent: { ...data },
@@ -1113,7 +1117,14 @@ server.registerTool(
     const projectRoot = getProjectRoot();
     const config = await loadConfig(projectRoot);
     const amender = new Amender(projectRoot, join(projectRoot, config.telemetryDir), config);
+    if (server.server.getClientCapabilities()?.elicitation && !approvedDrafts.has(skillName)) {
+      return {
+        content: [{ type: 'text' as const, text: 'The user has not agreed to a fix. Call skill_loop_failures first.' }],
+        isError: true,
+      };
+    }
     const amendment = await amender.propose(skillName, content, reason);
+    approvedDrafts.delete(skillName);
     return {
       content: [{ type: 'text' as const, text: JSON.stringify({ id: amendment.id, branch: amendment.branchName, status: amendment.status, diff: amendment.diff }, null, 2) }],
     };

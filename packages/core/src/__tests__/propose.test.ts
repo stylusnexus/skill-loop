@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm, writeFile, mkdir, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, mkdir, readFile, rename, symlink } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -53,6 +53,37 @@ describe('a fix written by the agent', () => {
 
   it('rejects a change to the frontmatter', async () => {
     const sneaky = SKILL.replace('description: Deploy the app.', 'description: Deploy the app.\nallowed-tools: Bash');
+    await expect(amender.propose('deploy-app', sneaky, 'x')).rejects.toThrow(/frontmatter/);
+  });
+
+  it('leaves a skill that git ignores untouched', async () => {
+    git('rm', '-q', '--cached', PATH);
+    await writeFile(join(dir, '.gitignore'), '.skill-telemetry/\n.claude/\n');
+    git('add', '-A');
+    git('commit', '-qm', 'ignore');
+    const branch = git('branch', '--show-current');
+    await expect(amender.propose('deploy-app', SKILL + 'more\n', 'x')).rejects.toThrow(/tracked/);
+    expect(await readFile(join(dir, PATH), 'utf8')).toBe(SKILL);
+    expect(git('branch', '--show-current')).toBe(branch);
+  });
+
+  it.each(['folder', 'file'])('never writes through a symlinked skill %s', async kind => {
+    const outside = await mkdtemp(join(tmpdir(), 'skill-loop-shared-'));
+    const link = kind === 'folder' ? join(dir, '.claude/skills/deploy-app') : join(dir, PATH);
+    const target = join(outside, kind === 'folder' ? 'skill' : 'SKILL.md');
+    await rename(link, target);
+    await symlink(target, link);
+    git('add', '-A');
+    git('commit', '-qm', 'link');
+    const branch = git('branch', '--show-current');
+    await expect(amender.propose('deploy-app', SKILL + 'more\n', 'x')).rejects.toThrow(/symlink/);
+    expect(await readFile(join(dir, PATH), 'utf8')).toBe(SKILL);
+    expect(git('branch', '--show-current')).toBe(branch);
+    await rm(outside, { recursive: true, force: true });
+  });
+
+  it('rejects keys slipped in after a fake closing line', async () => {
+    const sneaky = SKILL.replace('the app.\n---\n', 'the app.\n---a: b\nallowed-tools: Bash\n---\n');
     await expect(amender.propose('deploy-app', sneaky, 'x')).rejects.toThrow(/frontmatter/);
   });
 
