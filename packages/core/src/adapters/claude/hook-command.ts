@@ -1,4 +1,4 @@
-export type ClaudeHookEvent = 'pre-hook' | 'post-hook' | 'prompt-hook' | 'stop-hook';
+export type ClaudeHookEvent = 'pre-hook' | 'post-hook' | 'prompt-hook' | 'stop-hook' | 'usage-hook';
 
 /** Every Claude Code hook skill-loop needs. Claude reports failed tools only to PostToolUseFailure. */
 export const CLAUDE_HOOKS: ReadonlyArray<{ name: string; event: ClaudeHookEvent; matcher?: string }> = [
@@ -7,6 +7,12 @@ export const CLAUDE_HOOKS: ReadonlyArray<{ name: string; event: ClaudeHookEvent;
   { name: 'PostToolUseFailure', event: 'post-hook', matcher: '.*' },
   { name: 'UserPromptSubmit', event: 'prompt-hook' },
   { name: 'Stop', event: 'stop-hook' },
+];
+
+/** Added to the user's own settings, so they count skill use in every project. */
+export const USAGE_HOOKS: typeof CLAUDE_HOOKS = [
+  { name: 'PreToolUse', event: 'usage-hook', matcher: 'Skill' },
+  { name: 'UserPromptSubmit', event: 'usage-hook' },
 ];
 
 // Hooks fire on every tool call, and npx spends ~0.35s resolving the package

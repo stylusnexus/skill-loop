@@ -15,7 +15,14 @@ add a sync plugin.
 | Run records: skill, outcome, time | `.skill-telemetry/` | Every run |
 | Your requests and the error text | `.skill-telemetry/` | Current session, and failed runs |
 | A copy of your project files | git, under `refs/skill-loop/` | Failed runs |
+| Skill name, time and project folder name | `~/.skill-loop/usage.jsonl` | Each skill use, only if you added the counting hooks |
 | Test cases built from failed runs | `.skill-telemetry/fixtures/` | When you run `skill-loop fixture` |
+
+## Past sessions
+
+`skill_loop_usage` reads your session files only when you ask and agree. It keeps
+skill names, times and project folder names in memory for the report. It does not
+save them.
 
 ## Secrets
 

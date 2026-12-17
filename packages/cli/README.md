@@ -297,3 +297,8 @@ for agent/skill files. Both print JSON; exit 0 means accepted, 1 rejected or inv
 invocation, and 2 inconclusive. No implicit model calls, installs, or branch deletion.
 The MCP tools `skill_loop_evaluate` and `skill_loop_replay` expose the same verdicts.
 See [runner setup, fixture oracles, limits, and the local example](../../docs/replay.md).
+
+## Unused skills
+
+The MCP tool `skill_loop_usage` reports which installed skills are unused over 30,
+60 or 90 days. `skill-loop init` offers the hooks that count use in all projects.
