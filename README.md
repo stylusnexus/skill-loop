@@ -60,6 +60,26 @@ failed runs before it gives a verdict.
 4. **Evaluate**: Runs the old and new skill on fixed test cases, with a runner and model that you choose.
 5. **Apply or roll back**: Applies the changes you choose, backs up the original files and restores them on request.
 
+## Which skills you never use
+
+`skill_loop_usage` lists every installed skill (personal, project and plugin) with
+how often it was used in the last 30, 60 or 90 days. Ask your agent: "which of my
+skills are unused over 90 days?" skill-loop only reports. It removes nothing.
+
+- **Counting:** `skill-loop init` offers two hooks for your own
+  `~/.claude/settings.json`, so use is counted in all your projects. They are off
+  unless you say yes.
+- **Past sessions:** the tool can also read your Claude, Codex, Gemini or other
+  session folder. It asks first and saves nothing from them. A large history can
+  take most of a minute. In apps that cannot ask you, run
+  `skill-loop usage --read-history claude` yourself. Gemini sessions cannot be
+  read yet.
+- **Not enough history:** a skill is not called unused until counting covers the
+  whole period.
+- **Limits:** project skills and project plugins are listed for the current
+  project. Without a global install, the counting hooks start through `npx`,
+  about 0.35 seconds each time.
+
 ## Privacy
 
 When a skill run fails, skill-loop keeps a local copy of your project files so the

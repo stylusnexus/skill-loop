@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ## [Unreleased]
 
 ### Added
+- `skill_loop_usage`: which installed skills, plugin skills included, are used or unused over 30, 60 or 90 days. Optional counting hooks cover all projects, and past sessions can be read after you agree.
 - A process diagram, a data model diagram and a test record in `docs/`.
 - MCP tools `skill_loop_failures` and `skill_loop_propose`: your agent writes a fix from the failed runs. You are asked before it is drafted. After 3 failures the Claude Code Stop hook tells you.
 - `SECURITY.md`. Snapshots skip common secret files.

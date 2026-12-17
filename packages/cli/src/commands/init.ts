@@ -1,5 +1,5 @@
-import { RegistryManager, loadConfig, claudeHookCommand, CLAUDE_HOOKS, type ClaudeHookEvent } from '@stylusnexus/skill-loop';
-import { readFile, writeFile, mkdir, copyFile, stat } from 'node:fs/promises';
+import { RegistryManager, loadConfig, claudeHookCommand, CLAUDE_HOOKS, USAGE_HOOKS, startTracking, type ClaudeHookEvent } from '@stylusnexus/skill-loop';
+import { readFile, writeFile, mkdir, copyFile, stat, rename, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
@@ -40,6 +40,7 @@ export async function initCommand(projectRoot: string): Promise<void> {
 
   // Offer to configure Claude Code hooks for auto-detection
   await offerHookSetup(projectRoot);
+  await offerUsageSetup();
 
   // Install /sl slash command skill
   await installSlSkill();
@@ -109,6 +110,46 @@ async function offerMcpSetup(projectRoot: string): Promise<void> {
   await writeFile(mcpPath, JSON.stringify(mcpConfig, null, 2) + '\n');
   console.log(`Added skill-loop MCP server to .mcp.json (${pkgSpec}).`);
   console.log('Restart Claude Code or run /mcp to connect.');
+}
+
+/** Counting across projects needs hooks in the user's own settings. Off unless they say yes. */
+async function offerUsageSetup(): Promise<void> {
+  const settingsPath = join(homedir(), '.claude', 'settings.json');
+  const read = async (): Promise<Record<string, any> | null> => {
+    try {
+      const settings = JSON.parse(await readFile(settingsPath, 'utf-8'));
+      const lists = USAGE_HOOKS.every(({ name }) => Array.isArray(settings.hooks?.[name] ?? []));
+      if (lists) return settings;
+      console.log(`\nUnexpected hooks in ${settingsPath}. Left it unchanged.`);
+    } catch (e: any) {
+      if (e.code === 'ENOENT') return {};
+      console.log(`\nCannot read ${settingsPath} (${e.message}). Left it unchanged.`);
+    }
+    return null;
+  };
+  const before = await read();
+  if (!before || JSON.stringify(before.hooks ?? {}).includes('skill-loop-claude usage-hook')) return;
+
+  console.log('\nTo find unused skills, skill-loop can count skill use in all your projects.');
+  console.log('It saves the skill name, time and project folder name in ~/.skill-loop/usage.jsonl.');
+  const answer = await ask(`Add the counting hooks to ${settingsPath}? [y/N] `);
+  if (answer.toLowerCase() !== 'y') return;
+
+  // Read again: Claude Code may have saved the file while we waited.
+  const settings = await read();
+  if (!settings) return;
+  settings.hooks ??= {};
+  for (const { name, event, matcher } of USAGE_HOOKS) {
+    settings.hooks[name] ??= [];
+    settings.hooks[name].push({ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: claudeHookCommand(event) }] });
+  }
+  await mkdir(join(homedir(), '.claude'), { recursive: true });
+  // Write beside the real file and rename, so a crash cannot cut it short.
+  const target = await realpath(settingsPath).catch(() => settingsPath);
+  await writeFile(`${target}.skill-loop-tmp`, JSON.stringify(settings, null, 2) + '\n');
+  await rename(`${target}.skill-loop-tmp`, target);
+  await startTracking();
+  console.log(`Saved ${settingsPath}`);
 }
 
 async function offerHookSetup(projectRoot: string): Promise<void> {

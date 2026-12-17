@@ -20,6 +20,9 @@ import {
   dryRunDetect,
   claudeHookCommand,
   CLAUDE_HOOKS,
+  usageReport,
+  readHistory,
+  HISTORY_FOLDERS,
 } from '@stylusnexus/skill-loop';
 import type {
   SkillRegistry,
@@ -1037,6 +1040,62 @@ server.registerTool(
     const result = await replaySkillPair({ baselineContent, candidateContent, skillPath: skillPath ?? basename(paths[0]) },
       { ...replayOptions(projectRoot, join(projectRoot, config.telemetryDir), replay), improvementMin: config.thresholds.amendmentImprovementMin });
     return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }], isError: result.status !== 'accepted' };
+  }
+);
+
+// ─── Tool: skill_loop_usage ───────────────────────────────────────
+
+server.registerTool(
+  'skill_loop_usage',
+  {
+    title: 'Find Unused Skills',
+    description:
+      'Report how often each installed skill (personal, project and plugin) is used, and which are unused. It only reports. Never delete or disable a skill unless the user asks. Ask the user which period to use: 30, 60 or 90 days. readHistory reads their past sessions: set it only when they ask for that.',
+    inputSchema: z.object({
+      days: z.union([z.literal(30), z.literal(60), z.literal(90)]).default(30)
+        .describe('A skill with no use in this many days counts as unused'),
+      readHistory: z.enum(['claude', 'codex', 'gemini', 'other']).optional()
+        .describe('Also read past sessions of this tool'),
+      folder: z.string().optional().describe('Session folder, required for "other"'),
+    }),
+  },
+  async ({ days, readHistory: source, folder }) => {
+    let history;
+    if (source) {
+      const dir = folder ?? (source === 'other' ? undefined : HISTORY_FOLDERS[source]);
+      if (!dir) return { content: [{ type: 'text' as const, text: 'Ask the user for the folder to read.' }], isError: true };
+      // Consent must come from the user, so never from a tool argument.
+      if (!server.server.getClientCapabilities()?.elicitation) {
+        const command = `skill-loop usage --read-history ${source}${folder ? ` "${folder}"` : ''}`;
+        return {
+          content: [{ type: 'text' as const, text: `This app cannot ask the user. To read past sessions, they can run: ${command}` }],
+          isError: true,
+        };
+      }
+      const answer = await server.server.elicitInput(
+        { message: `Read your past sessions in ${dir} to count skill use? Only skill names, times and project folder names are used.`, requestedSchema: { type: 'object', properties: {} } },
+        { timeout: 10 * 60 * 1000 }
+      );
+      if (answer.action !== 'accept') {
+        return {
+          content: [{ type: 'text' as const, text: `The user has not agreed to have ${dir} read.` }],
+          isError: true,
+        };
+      }
+      try {
+        history = await readHistory(source, dir);
+      } catch (e) {
+        return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true };
+      }
+    }
+    const report = await usageReport({ projectRoot: getProjectRoot(), days, history });
+    const note = report.countingSince
+      ? 'Counts cover only Claude Code hooks and the sessions read now. A skill used in another app can look unused.\n'
+      : 'Nothing has been counted yet, so no skill is called unused. `skill-loop init` can turn counting on.\n';
+    return {
+      content: [{ type: 'text' as const, text: note + JSON.stringify(report, null, 2) }],
+      structuredContent: { ...report },
+    };
   }
 );
 
