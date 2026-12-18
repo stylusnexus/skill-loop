@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Changed
+- Dev tools: vitest 3 to 5. This clears all 7 open Dependabot alerts. They were in dev tools only, so published packages were not affected.
+
 ## [0.4.0] - 2026-12-17
 
 ### Added
