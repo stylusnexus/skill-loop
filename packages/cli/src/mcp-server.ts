@@ -25,6 +25,7 @@ import {
   findInstalledSkill,
   readHistory,
   HISTORY_FOLDERS,
+  trackedTelemetryWarning,
 } from '@stylusnexus/skill-loop';
 import type {
   SkillRegistry,
@@ -133,6 +134,9 @@ server.registerTool(
       for (const skill of result.skills) {
         lines.push(`  ${skill.type}: ${skill.name} (${skill.referencedFiles.length} file refs, ${skill.referencedTools.length} tool refs)`);
       }
+
+      const tracked = await trackedTelemetryWarning(projectRoot, telemetryDir);
+      if (tracked) lines.push('', `WARNING: ${tracked}`);
 
       // Check if auto-detection hooks are configured
       const hookStatus = await checkHookStatus(projectRoot);

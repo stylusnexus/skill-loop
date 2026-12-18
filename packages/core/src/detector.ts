@@ -14,7 +14,7 @@ import type {
 } from './types.js';
 import { readJson, writeJsonAtomic } from './storage.js';
 import { TelemetryWriter } from './telemetry.js';
-import { snapshotWorkspace, keepSnapshot } from './snapshot.js';
+import { snapshotWorkspace, keepSnapshot, pruneSnapshots } from './snapshot.js';
 import { scrubCredentials, prepareInput, inputForOutcome } from './run-input.js';
 import { isNoiseError } from './corrections.js';
 import { keepOutOfGit } from './private.js';
@@ -551,6 +551,7 @@ export class DetectionPipeline {
     // Projects set up before this existed get it on their next prompt.
     await keepOutOfGit(this.projectRoot, this.telemetryDir);
     await pruneTurns(this.telemetryDir);
+    await pruneSnapshots(this.telemetryDir);
     const previous = await readTurn(this.telemetryDir, sessionId);
     const turn: Turn = {
       prompt: prepareInput(prompt),
@@ -572,7 +573,7 @@ export class DetectionPipeline {
       await commitSession(this.telemetryDir, run.session, outcome, errorDetail);
       if (outcome === 'failure') {
         failed.push(run.session.skillId);
-        if (run.session.snapshot) await keepSnapshot(this.projectRoot, run.session.runId, run.session.snapshot);
+        if (run.session.snapshot) await keepSnapshot(this.telemetryDir, run.session.runId, run.session.snapshot);
       }
       await deleteRun(run);
     }

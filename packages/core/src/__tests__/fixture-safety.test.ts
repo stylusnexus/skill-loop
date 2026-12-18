@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createFixture } from '../fixture.js';
-import { snapshotWorkspace, keepSnapshot } from '../snapshot.js';
+import { snapshotWorkspace, keepSnapshot, snapshotStore } from '../snapshot.js';
 import { DetectionPipeline, _resetCache } from '../detector.js';
 import { gc } from '../gc.js';
 import { DEFAULT_CONFIG } from '../config.js';
@@ -94,16 +94,18 @@ describe('test case safety', () => {
     }
     await writeFile(join(dir, 'secrets.ts'), 'code\n');
     const snapshot = await snapshotWorkspace(dir, telemetry);
+    process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES = snapshotStore(telemetry, snapshot!);
     expect(git('ls-tree', '-r', '--name-only', snapshot!).split('\n').sort()).toEqual(['a.txt', 'secrets.ts']);
     const blob = execFileSync('git', ['hash-object', '--stdin'], { cwd: dir, input: 'TOKEN-.env\n' }).toString().trim();
     expect(() => git('cat-file', '-e', blob)).toThrow();
+    delete process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES;
   });
 
-  it('deletes the snapshot ref when the run is pruned', async () => {
+  it('deletes the stored snapshot when the run is pruned', async () => {
     const { tel, snapshot } = await failedRun(dir, 'none.md', '2020-01-01T00:00:00.000Z');
-    await keepSnapshot(dir, 'abcdef12-run', snapshot!);
+    await keepSnapshot(tel, 'abcdef12-run', snapshot!);
     await gc(tel, DEFAULT_CONFIG);
-    expect(git('for-each-ref', 'refs/skill-loop')).toBe('');
+    await expect(access(snapshotStore(tel, snapshot!))).rejects.toThrow();
   });
 
   it('accepts a turn file written by the previous version', async () => {

@@ -16,6 +16,7 @@ export type { ReplayInput, ReplayOptions, ReplayResult } from './replay.js';
 export { createUnifiedDiff } from './diff.js';
 export * from './git.js';
 export { sanitizeRunForSync } from './sanitizer.js';
+export { trackedTelemetryWarning } from './private.js';
 export { SyncRunner } from './sync.js';
 export { gc } from './gc.js';
 export type { GcResult } from './gc.js';

@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rename, writeFile, rm } from 'node:f
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { readJson, readJsonl } from './storage.js';
+import { snapshotStore } from './snapshot.js';
 import type { SkillRun, SkillRegistry } from './types.js';
 
 const exec = promisify(execFile);
@@ -36,12 +37,13 @@ async function assertSafeOutDir(projectRoot: string, telemetryDir: string, out: 
 async function checkoutSnapshot(
   projectRoot: string,
   snapshot: string,
+  store: string,
   include: string[],
   workspaceDir: string,
   skip: (path: string) => boolean,
 ): Promise<void> {
   const temp = await mkdtemp(join(tmpdir(), 'skill-loop-checkout-'));
-  const options = { cwd: projectRoot, env: { ...process.env, GIT_INDEX_FILE: join(temp, 'index') }, maxBuffer: 64 * 1024 * 1024 };
+  const options = { cwd: projectRoot, env: { ...process.env, GIT_INDEX_FILE: join(temp, 'index'), GIT_ALTERNATE_OBJECT_DIRECTORIES: store }, maxBuffer: 64 * 1024 * 1024 };
   try {
     await exec('git', ['read-tree', snapshot], options);
     const { stdout } = await exec('git', ['ls-files', '--stage', '-z', '--', ...include], options);
@@ -91,7 +93,7 @@ export async function createFixture(
   // Replay supplies the skill file itself, and never copies telemetry.
   const registry = await readJson<SkillRegistry>(join(telemetryDir, 'registry.json'));
   const skillPath = registry?.skills.find(s => s.id === run.skillId)?.filePath;
-  await checkoutSnapshot(projectRoot, run.snapshot, include, workspaceDir, path =>
+  await checkoutSnapshot(projectRoot, run.snapshot, snapshotStore(telemetryDir, run.snapshot), include, workspaceDir, path =>
     path === skillPath || isInside(relative(projectRoot, telemetryDir), path));
 
   const task = run.context?.length

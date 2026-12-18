@@ -535,9 +535,13 @@ export class Amender {
     }
     if (Buffer.byteLength(newContent) > MAX_PROPOSAL_BYTES) throw new Error('The new content is too large');
     const known = new Set(content.split('\n'));
+    const corrections = await readJsonl<{ note: string }>(join(this.telemetryDir, 'corrections.jsonl'));
     const privacy = privateTextProblem(
       newContent.split('\n').filter(line => !known.has(line)).join('\n'),
-      failures.flatMap(r => [r.input, r.taskContext, r.errorDetail, ...(r.context ?? [])].filter((v): v is string => !!v)),
+      content,
+      // Every saved run, not only this skill's recent failures.
+      [...runs.flatMap(r => [r.input, r.taskContext, r.errorDetail, ...(r.context ?? [])]), ...corrections.map(c => c.note)]
+        .filter((v): v is string => !!v),
     );
     if (privacy) throw new Error(`The new content was refused: ${privacy}`);
     const problem = await branchEditProblem(this.projectRoot, skill.filePath);

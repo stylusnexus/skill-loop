@@ -4,6 +4,10 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { RegistryManager } from '../registry.js';
+import { trackedTelemetryWarning, keepOutOfGit } from '../private.js';
+import { snapshotWorkspace } from '../snapshot.js';
+import { scrubCredentials } from '../run-input.js';
+import { SyncRunner } from '../sync.js';
 import { Amender } from '../amender.js';
 import { loadConfig } from '../config.js';
 import { sanitizeRunForSync } from '../sanitizer.js';
@@ -57,6 +61,52 @@ describe('saved text stays on this machine', () => {
     await failedRun();
     const amender = new Amender(dir, telemetry, await loadConfig(dir));
     await expect(amender.propose('deploy', SKILL + 'Use sk-ant-api03-abcdefghijklmnop\n', 'x')).rejects.toThrow(/secret/);
+  });
+
+  it('refuses a reformatted quote, a home path and a key: value secret', async () => {
+    await failedRun();
+    const amender = new Amender(dir, telemetry, await loadConfig(dir));
+    for (const added of [ERROR.replaceAll(' ', '_'), 'Look in /Users/sam/payroll', 'db password: hunter2-prod-Xy9']) {
+      await expect(amender.propose('deploy', SKILL + added + '\n', 'x'), added).rejects.toThrow(/refused/);
+    }
+  });
+
+  it('compares against correction notes too', async () => {
+    await failedRun();
+    await writeFile(join(telemetry, 'corrections.jsonl'), JSON.stringify({ skill: 'deploy', note: 'never ship the Contoso ledger on a friday', at: new Date().toISOString() }) + '\n');
+    const amender = new Amender(dir, telemetry, await loadConfig(dir));
+    await expect(amender.propose('deploy', SKILL + 'Never ship the Contoso ledger on a Friday.\n', 'x')).rejects.toThrow(/refused/);
+  });
+
+  it('keeps file snapshots out of the project git store', async () => {
+    await writeFile(join(dir, 'customer-notes.txt'), 'Northwind');
+    await writeFile(join(dir, 'terraform.tfvars'), 'x = 1');
+    const snapshot = await snapshotWorkspace(dir, telemetry);
+    expect(snapshot).toBeDefined();
+    expect(() => git('cat-file', '-e', snapshot!)).toThrow();
+  });
+
+  it('warns about telemetry that git already tracks', async () => {
+    await writeFile(join(telemetry, 'runs.jsonl'), '{}\n');
+    expect(await trackedTelemetryWarning(dir, telemetry)).toBeNull();
+    git('add', '-f', '.skill-telemetry/runs.jsonl');
+    expect(await trackedTelemetryWarning(dir, telemetry)).toContain('git rm -r --cached');
+  });
+
+  it('ignores a telemetry folder beside the project in the same repository', async () => {
+    const outside = join(dir, 'shared-telemetry');
+    await mkdir(outside);
+    await keepOutOfGit(join(dir, '.claude'), outside);
+    await writeFile(join(outside, 'runs.jsonl'), '{}\n');
+    expect(git('status', '--porcelain', '--untracked-files=all')).not.toContain('shared-telemetry');
+  });
+
+  it('sanitizes runs sent as generic events', async () => {
+    const sent: unknown[] = [];
+    const runner = new SyncRunner(telemetry, await loadConfig(dir));
+    runner.addPlugin({ name: 'p', filter: () => true, emit: async (e: unknown) => { sent.push(e); } } as never);
+    await runner.emitEvent({ type: 'run_completed', payload: { id: 'r', input: PRIVATE, errorDetail: ERROR, taskTags: [] } } as never);
+    expect(JSON.stringify(sent)).not.toContain('Northwind');
   });
 
   it('never syncs the saved request, context or snapshot', () => {

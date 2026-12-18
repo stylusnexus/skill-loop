@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { copyFile, lstat, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 
@@ -16,7 +16,7 @@ const SECRET_FILES = [
   'id_rsa*', 'id_dsa*', 'id_ecdsa*', 'id_ed25519*',
   '.npmrc', '.netrc', '.pypirc', '.git-credentials',
   'credentials', 'credentials.*', 'secrets.json', 'secrets.yml', 'secrets.yaml', 'secrets.toml', 'secrets.env',
-  'service-account*.json', '*recovery-codes*', '.aws/**', '.ssh/**',
+  'service-account*.json', '*recovery-codes*', '*.tfvars', '*.tfstate', '*.tfstate.*', 'settings.local.json', 'kubeconfig', '.aws/**', '.ssh/**',
 ];
 
 async function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
@@ -25,19 +25,32 @@ async function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promis
 }
 
 /**
+ * Each snapshot has its own object folder under the telemetry folder, so file
+ * contents never enter the project's .git, which a mirror push would copy.
+ */
+export function snapshotStore(telemetryDir: string, commit: string): string {
+  return join(resolve(telemetryDir), 'snapshots', commit);
+}
+
+/**
  * Records the working tree, including new files that are not ignored, as a
- * dangling commit. Uses a copy of the index, so nothing the user sees changes.
+ * commit. Uses a copy of the index, so nothing the user sees changes.
  * Returns undefined outside a git repository or if git is too slow.
  */
 export async function snapshotWorkspace(projectRoot: string, telemetryDir: string): Promise<string | undefined> {
   let temp: string | undefined;
   try {
     if (await tooMuchChanged(projectRoot)) return undefined;
+    const projectObjects = resolve(projectRoot, await git(projectRoot, ['rev-parse', '--git-path', 'objects']));
+    await mkdir(join(resolve(telemetryDir), 'snapshots'), { recursive: true });
+    const objects = await mkdtemp(join(resolve(telemetryDir), 'snapshots', 'new-'));
     temp = await mkdtemp(join(tmpdir(), 'skill-loop-index-'));
     const index = join(temp, 'index');
     await copyFile(resolve(projectRoot, await git(projectRoot, ['rev-parse', '--git-path', 'index'])), index).catch(() => {});
     const env = {
       GIT_INDEX_FILE: index,
+      GIT_OBJECT_DIRECTORY: objects,
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: projectObjects,
       GIT_AUTHOR_NAME: 'skill-loop', GIT_AUTHOR_EMAIL: 'skill-loop@localhost',
       GIT_COMMITTER_NAME: 'skill-loop', GIT_COMMITTER_EMAIL: 'skill-loop@localhost',
     };
@@ -48,7 +61,10 @@ export async function snapshotWorkspace(projectRoot: string, telemetryDir: strin
       ...SECRET_FILES.map(f => `:(icase,glob)**/${f}`)], env);
     await git(projectRoot, ['rm', '-r', '--cached', '--quiet', '--ignore-unmatch', '--', relative(projectRoot, telemetryDir)], env);
     const tree = await git(projectRoot, ['write-tree'], env);
-    return await git(projectRoot, ['commit-tree', tree, '-m', 'skill-loop snapshot'], env);
+    const commit = await git(projectRoot, ['commit-tree', tree, '-m', 'skill-loop snapshot'], env);
+    // Fails if the same snapshot is already stored, which is fine.
+    await rename(objects, snapshotStore(telemetryDir, commit)).catch(() => rm(objects, { recursive: true, force: true }));
+    return commit;
   } catch {
     return undefined;
   } finally {
@@ -68,11 +84,36 @@ async function tooMuchChanged(projectRoot: string): Promise<boolean> {
   return bytes > MAX_CHANGED_BYTES;
 }
 
-/** A ref stops git from deleting the snapshot of a failed run. */
-export async function keepSnapshot(projectRoot: string, runId: string, commit: string): Promise<void> {
-  await git(projectRoot, ['update-ref', `refs/skill-loop/${runId}`, commit]).catch(() => {});
+/** Marks the snapshot of a failed run, so pruning leaves it. */
+export async function keepSnapshot(telemetryDir: string, runId: string, commit: string): Promise<void> {
+  await writeFile(join(snapshotStore(telemetryDir, commit), `keep-${runId}`), '').catch(() => {});
 }
 
-export async function dropSnapshot(cwd: string, runId: string): Promise<void> {
-  await git(cwd, ['update-ref', '-d', `refs/skill-loop/${runId}`]).catch(() => {});
+const UNKEPT_MS = 24 * 60 * 60 * 1000;
+
+async function storedSnapshots(telemetryDir: string): Promise<{ path: string; keeps: string[] }[]> {
+  const root = join(resolve(telemetryDir), 'snapshots');
+  const names = await readdir(root).catch(() => [] as string[]);
+  return Promise.all(names.map(async name => {
+    const path = join(root, name);
+    const files = await readdir(path).catch(() => [] as string[]);
+    return { path, keeps: files.filter(f => f.startsWith('keep-')) };
+  }));
+}
+
+export async function dropSnapshot(telemetryDir: string, runId: string): Promise<void> {
+  for (const { path, keeps } of await storedSnapshots(telemetryDir)) {
+    if (!keeps.includes(`keep-${runId}`)) continue;
+    if (keeps.length === 1) await rm(path, { recursive: true, force: true });
+    else await rm(join(path, `keep-${runId}`), { force: true });
+  }
+}
+
+/** Removes the snapshots of replies that did not fail. */
+export async function pruneSnapshots(telemetryDir: string): Promise<void> {
+  for (const { path, keeps } of await storedSnapshots(telemetryDir)) {
+    if (keeps.length) continue;
+    const info = await stat(path).catch(() => null);
+    if (info && Date.now() - info.mtimeMs > UNKEPT_MS) await rm(path, { recursive: true, force: true });
+  }
 }
