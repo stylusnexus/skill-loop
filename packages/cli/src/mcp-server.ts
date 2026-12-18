@@ -664,7 +664,9 @@ server.registerTool(
     // A hook saw it, so counting the agent's report too would double it.
     const recent = (await readJsonl<SkillRun>(join(telemetryDir, 'runs.jsonl'))).some(r =>
       r.skillId === skill.id && !r.reportedBy && r.platform !== 'cli' && Date.now() - new Date(r.timestamp).getTime() < 5 * 60 * 1000);
-    if (recent || (await listSessions(telemetryDir)).some(s => s.skillId === skill.id)) {
+    if (recent || (await listSessions(telemetryDir)).some(s =>
+      // A session left by a crash must not block reports for good.
+      s.skillId === skill.id && Date.now() - new Date(s.lastActivityAt).getTime() < 60 * 60 * 1000)) {
       return { content: [{ type: 'text' as const, text: `The hooks already log runs of "${skillName}". Nothing added.` }] };
     }
 
@@ -1226,7 +1228,7 @@ server.registerTool(
     const projectRoot = getProjectRoot();
     const config = await loadConfig(projectRoot);
     const amender = new Amender(projectRoot, join(projectRoot, config.telemetryDir), config);
-    if (server.server.getClientCapabilities()?.elicitation && !approvedDrafts.has(skillName)) {
+    if (!approvedDrafts.has(skillName)) {
       return {
         content: [{ type: 'text' as const, text: 'The user has not agreed to a fix. Call skill_loop_failures first.' }],
         isError: true,

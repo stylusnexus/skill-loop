@@ -36,6 +36,20 @@ describe('apps without hooks or prompts', () => {
     expect(await runs()).toHaveLength(1);
   });
 
+  it('drafts nothing until the user agreed', async () => {
+    await call('skill_loop_log', { skillName: 'deploy-app', outcome: 'failure' });
+    const result = await call('skill_loop_propose', { skillName: 'deploy-app', content: 'x', reason: 'x' });
+    expect(JSON.stringify(result.content)).toContain('has not agreed');
+  });
+
+  it('is not blocked by a session left behind by a crash', async () => {
+    await mkdir(join(dir, '.skill-telemetry/.sessions'));
+    const old = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    await writeFile(join(dir, '.skill-telemetry/.sessions/dead--k1.json'), JSON.stringify({ sessionId: 'dead', skillId: 'k1', runId: 'r', openedAt: old, startedAt: old, lastActivityAt: old }));
+    await call('skill_loop_log', { skillName: 'deploy-app', outcome: 'success' });
+    expect(await runs()).toMatchObject([{ reportedBy: 'agent' }]);
+  });
+
   it('gives failures only after the agent says the user agreed', async () => {
     await call('skill_loop_log', { skillName: 'deploy-app', outcome: 'failure' });
     const first = await call('skill_loop_failures', { skillName: 'deploy-app' });

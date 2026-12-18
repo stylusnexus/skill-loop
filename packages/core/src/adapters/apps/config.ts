@@ -35,7 +35,7 @@ export async function addAppHooks(projectRoot: string, app: App): Promise<boolea
     settings = JSON.parse(await readFile(path, 'utf-8'));
   } catch (e) {
     // Never overwrite a file we cannot read or parse.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`Cannot read ${APP_HOOKS[app].file}. Left it unchanged.`);
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`Not plain JSON, or unreadable: ${APP_HOOKS[app].file}. Left it unchanged.`);
   }
   if (JSON.stringify(settings.hooks ?? {}).includes('skill-loop-claude')) return false;
   settings.hooks ??= {};

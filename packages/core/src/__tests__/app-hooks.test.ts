@@ -57,6 +57,30 @@ describe('hooks of other coding agents', () => {
     expect(await runs()).toMatchObject([{ platform: 'codex', outcome: 'success' }]);
   });
 
+  it('codex: does not blame a skill for what failed before it was read', async () => {
+    const transcript = join(dir, 'rollout.jsonl');
+    const item = (command: string, exit_code: number, aggregated_output = '') => JSON.stringify({ type: 'event_msg', payload: { type: 'item_completed', turn_id: 't1',
+      item: { type: 'CommandExecution', command: ['/bin/zsh', '-lc', command], exit_code, aggregated_output } } });
+    await writeFile(transcript, [
+      item('bash scripts/old.sh', 1, 'earlier, unrelated'),
+      item('cat .agents/skills/deploy-app/SKILL.md', 0),
+      item('grep -n TODO src/a.ts', 1),
+      item('test -f .env.local', 1),
+    ].join('\n'));
+    const base = { turn_id: 't1', transcript_path: transcript };
+    await send('codex', { ...base, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'cat .agents/skills/deploy-app/SKILL.md' } });
+    await send('codex', { ...base, hook_event_name: 'Stop' });
+    expect(await runs()).toMatchObject([{ outcome: 'success' }]);
+  });
+
+  it('grok: finds the project from workspaceRoot, and ignores a stopped tool', async () => {
+    const base = { cwd: join(dir, '.agents'), workspaceRoot: dir };
+    await send('grok', { ...base, hook_event_name: 'PreToolUse', tool_name: 'skill', tool_input: { skill: 'deploy-app' } });
+    await send('grok', { ...base, hook_event_name: 'PostToolUseFailure', tool_name: 'run_terminal_command', tool_input: { command: 'sleep 9' }, error: 'stopped', is_interrupt: true });
+    await send('grok', { ...base, hook_event_name: 'Stop' });
+    expect(await runs()).toMatchObject([{ outcome: 'success' }]);
+  });
+
   it('gemini: logs a failed shell command against the activated skill', async () => {
     await send('gemini', { hook_event_name: 'BeforeAgent', prompt: 'deploy it' });
     await send('gemini', { hook_event_name: 'BeforeTool', tool_name: 'activate_skill', tool_input: { name: 'deploy-app' } });

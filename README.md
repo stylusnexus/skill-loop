@@ -84,8 +84,9 @@ your home folder. It asks before it writes a file.
   (Haiku) reported 4 of 5 runs and Codex 5 of 5. Codex called both successful
   deploys "partial". Before the instruction was reworded, they reported 0 of 5
   and 3 of 5. Expect missed and wrong reports.
-- **Asking first:** an app that cannot show a yes/no prompt gets no failure data
-  until the agent confirms that you agreed. skill-loop cannot check that.
+- **Asking first:** an app that cannot show a yes/no prompt gets no failure data,
+  and cannot save a fix, until the agent confirms that you agreed. skill-loop
+  cannot check that.
 
 ## Which skills you never use
 

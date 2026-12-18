@@ -1,6 +1,8 @@
-import { access, readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { loadConfig } from '../../config.js';
 import { DetectionPipeline } from '../../detector.js';
 import { readJson } from '../../storage.js';
@@ -14,6 +16,8 @@ export interface AppHookInput {
   hook_event_name?: string;
   session_id?: string;
   cwd?: string;
+  workspaceRoot?: string;
+  is_interrupt?: boolean;
   prompt?: string;
   turn_id?: string;
   transcript_path?: string | null;
@@ -46,38 +50,62 @@ function skillsUsed(input: AppHookInput, registry: SkillRegistry, root: string):
   return registry.skills.filter(s => read.has(expand(root, s.filePath))).map(s => s.name);
 }
 
+/** grep, test and diff exit 1 to answer "no". That is not a failure. */
+function answersNo(command: unknown, exitCode: number): boolean {
+  if (exitCode !== 1 || typeof command !== 'string') return false;
+  const last = command.split(/&&|\|\||[;|\n]/).filter(part => part.trim()).pop() ?? '';
+  return /^\s*(grep|rg|test|diff|\[)(\s|$)/.test(last);
+}
+
 /** Why this tool call failed, or undefined. Codex does not say: see codexFailures. */
 function toolError(app: App, input: AppHookInput): string | undefined {
+  if (input.is_interrupt) return undefined;
   if (input.error) return input.error;
   const response = input.tool_response as { error?: unknown; llmContent?: unknown; exit_code?: number; output_for_prompt?: string } | undefined;
   if (!response || typeof response !== 'object') return undefined;
   if (app === 'gemini') {
     const content = typeof response.llmContent === 'string' ? response.llmContent : JSON.stringify(response.llmContent ?? '');
     if (response.error) return typeof response.error === 'string' ? response.error : JSON.stringify(response.error);
-    return SHELL_TOOLS.has(input.tool_name ?? '') && /Exit Code: [1-9]/.test(content) ? content : undefined;
+    const code = Number(/Exit Code: (\d+)/.exec(content)?.[1] ?? 0);
+    return SHELL_TOOLS.has(input.tool_name ?? '') && code && !answersNo(input.tool_input?.command, code) ? content : undefined;
   }
-  return response.exit_code ? `Exit code ${response.exit_code}\n${response.output_for_prompt ?? ''}` : undefined;
+  return response.exit_code && !answersNo(input.tool_input?.command, response.exit_code) ? `Exit code ${response.exit_code}\n${response.output_for_prompt ?? ''}` : undefined;
 }
 
-/** Failed commands of this turn, from the Codex session log. */
+/**
+ * Failed commands of this turn, from the Codex session log. Commands that ran
+ * before the first skill file was read are not the skill's.
+ */
 async function codexFailures(input: AppHookInput): Promise<string[]> {
   if (!input.transcript_path) return [];
-  const log = await readFile(input.transcript_path, 'utf-8').catch(() => '');
-  return log.split('\n').flatMap(line => {
-    if (!line.includes('"CommandExecution"')) return [];
-    try {
-      const { turn_id, item } = JSON.parse(line).payload;
-      if (turn_id !== input.turn_id || item?.type !== 'CommandExecution' || !item.exit_code) return [];
-      return [`Exit code ${item.exit_code}\n${item.aggregated_output ?? ''}`];
-    } catch {
-      return [];
+  const all: string[] = [];
+  let afterSkill: string[] | undefined;
+  try {
+    // Session logs grow large, so read one line at a time.
+    for await (const line of createInterface({ input: createReadStream(input.transcript_path), crlfDelay: Infinity })) {
+      if (!line.includes('"CommandExecution"')) continue;
+      try {
+        const { turn_id, item } = JSON.parse(line).payload;
+        if (turn_id !== input.turn_id || item?.type !== 'CommandExecution') continue;
+        const command = Array.isArray(item.command) ? item.command[item.command.length - 1] : item.command;
+        if (String(command).includes('SKILL.md')) afterSkill ??= [];
+        if (!item.exit_code || answersNo(command, item.exit_code)) continue;
+        const error = `Exit code ${item.exit_code}\n${item.aggregated_output ?? ''}`;
+        all.push(error);
+        afterSkill?.push(error);
+      } catch { /* not a line we know */ }
     }
-  });
+  } catch {
+    return [];
+  }
+  // A skill named with $ is never read, so the whole turn is its own.
+  return afterSkill ?? all;
 }
 
 /** Handles one hook event and returns what to print for the agent. */
 export async function handleAppHook(app: App, input: AppHookInput): Promise<object> {
-  const root = input.cwd ?? process.cwd();
+  // Grok's cwd can be a subfolder; its workspaceRoot is the project.
+  const root = input.workspaceRoot ?? input.cwd ?? process.cwd();
   const config = await loadConfig(root);
   const telemetryDir = join(root, config.telemetryDir);
   const session = input.session_id;
