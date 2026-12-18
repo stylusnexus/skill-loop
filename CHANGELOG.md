@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-17
+
 ### Added
 - `skill_loop_expected_result`: your agent drafts the expected result for a test case from a failed run. You see the draft and say yes before it is saved.
 
