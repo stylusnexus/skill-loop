@@ -2,9 +2,11 @@ import { join } from 'node:path';
 import { DetectionPipeline } from '../../detector.js';
 import { loadConfig } from '../../config.js';
 
+let stdin: Promise<string> | undefined;
+
 /** Parses the hook's stdin JSON, or null if there is none. */
 export async function readHookInput<T>(): Promise<T | null> {
-  const input = await readStdin();
+  const input = await (stdin ??= readStdin());
   if (!input) return null;
   try {
     return JSON.parse(input) as T;

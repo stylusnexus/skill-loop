@@ -102,7 +102,29 @@ describe('which skills go unused', () => {
   it('says so instead of finding nothing in a folder it cannot read', async () => {
     await put(join(base, 'gem/logs.json'), '[]');
     await expect(readHistory('other', join(base, 'gem'))).rejects.toThrow(/No session files/);
-    await expect(readHistory('gemini')).rejects.toThrow(/cannot be read yet/);
+  });
+
+  it('lists the skills of other agents as installed', async () => {
+    await skill(join(project, '.agents/skills/ship'));
+    await skill(join(home, '.gemini/skills/review'));
+    await startTracking(home, ago(100));
+    expect(await status('ship')).toBe('unused');
+    expect(await status('review')).toBe('unused');
+  });
+
+  it('reads Gemini history: activated skills and skill files read, once each', async () => {
+    const at = ago(5).toISOString();
+    const message = { id: 'm1', type: 'gemini', timestamp: at, content: '', toolCalls: [
+      { id: 't1', name: 'activate_skill', args: { name: 'deploy' } },
+      { id: 't2', name: 'read_file', args: { file_path: '/w/one/.gemini/skills/fresh/SKILL.md' } },
+    ] };
+    await put(join(base, 'gem/one/chats/s.jsonl'), [
+      JSON.stringify({ sessionId: 's', startTime: at }),
+      JSON.stringify(message),
+      JSON.stringify({ $set: { messages: [message] } }),
+    ].join('\n'));
+    const events = await readHistory('gemini', join(base, 'gem'));
+    expect(events.map(e => [e.skill, e.project]).sort()).toEqual([['deploy', 'one'], ['fresh', 'one']]);
   });
 
   it('reads Claude history: skill calls and typed commands', async () => {

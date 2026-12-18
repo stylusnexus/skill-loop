@@ -72,6 +72,12 @@ const result = await inspector.inspect();
 
 ## Platform adapters
 
+### Codex, Gemini CLI and Grok
+
+`handleAppHook(app, event)` turns their hook events into run records.
+`addAppHooks(projectRoot, app)` writes the hook file. The binary form is
+`skill-loop-claude app-hook <codex|gemini|grok>`.
+
 ### Claude Code hooks
 
 ```typescript

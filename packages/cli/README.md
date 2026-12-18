@@ -33,7 +33,7 @@ Then **initialize** -- this is required before anything else works:
 skill-loop init
 ```
 
-This scans for skills, creates `.skill-telemetry/`, offers to configure Claude Code hooks, and installs the `/sl` slash command.
+This scans for skills, creates `.skill-telemetry/`, offers to configure hooks for Claude Code (and for Codex, Gemini or Grok if found), and installs the `/sl` slash command.
 
 ## Quick start
 

@@ -9,6 +9,7 @@ import type {
   DetectionSignal,
   DetectedSkillRun,
   DetectionSession,
+  Platform,
   DetectionConfig,
   RunOutcome,
 } from './types.js';
@@ -294,7 +295,7 @@ async function commitSession(
     skillId: session.skillId,
     skillVersion: session.skillVersion,
     timestamp: session.startedAt,
-    platform: 'claude',
+    platform: session.platform ?? 'claude',
     taskContext: session.taskContext,
     input: inputForOutcome(outcome, session.input),
     ...(outcome === 'failure' || outcome === 'partial' ? { context: session.context, snapshot: session.snapshot } : {}),
@@ -451,8 +452,10 @@ export class DetectionPipeline {
   private projectRoot: string;
   private telemetryDir: string;
   private config: DetectionConfig;
+  private platform: Platform;
 
-  constructor(projectRoot: string, telemetryDir: string, config: DetectionConfig) {
+  constructor(projectRoot: string, telemetryDir: string, config: DetectionConfig, platform: Platform = 'claude') {
+    this.platform = platform;
     this.projectRoot = projectRoot;
     this.telemetryDir = telemetryDir;
     this.config = config;
@@ -502,6 +505,7 @@ export class DetectionPipeline {
       lastActivityAt: new Date().toISOString(),
       runId: randomUUID(),
       startedAt: new Date().toISOString(),
+      platform: this.platform,
       primaryMethod: detection.primarySignal.method,
       compositeConfidence: detection.compositeConfidence,
       taskContext: this.extractTaskContext(event),

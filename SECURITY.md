@@ -16,6 +16,7 @@ reads the saved requests and errors, so its model provider receives them.
 | Run records: skill, outcome, time | `.skill-telemetry/` | Every run |
 | Your requests and the error text | `.skill-telemetry/` | Current session, and failed runs |
 | A copy of the files you changed or added | `.skill-telemetry/snapshots/` | Failed runs, and up to 24 hours for other replies |
+| The same run records, from Codex, Gemini or Grok | `.skill-telemetry/` | Only if you added that app's hooks. With Codex, its session log is read to find failed commands |
 | Skill name, time and project folder name | `~/.skill-loop/usage.jsonl` | Each skill use, only if you added the counting hooks |
 | What you said was wrong with a skill's output, secrets replaced by pattern | `.skill-telemetry/corrections.jsonl` | When your agent records a correction |
 | Test cases built from failed runs | `.skill-telemetry/fixtures/` | When you run `skill-loop fixture` |

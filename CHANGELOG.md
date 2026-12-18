@@ -6,7 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
 ### Added
+- Hooks for Codex, Gemini CLI and Grok (`skill-loop-claude app-hook <app>`). `init` offers to add them. Gemini and Grok are not yet tested on real sessions.
+- Replay runners for Codex and Gemini in `packages/cli/examples/runners/`.
+- Apps without hooks: the MCP server asks the agent to report each run. Reports are marked `reportedBy: agent`, and a run the hooks already logged is not added again.
+- Clients that cannot show a prompt get no failure data, and can save no fix, until the agent says you agreed.
+- Skills in `.agents`, `.codex`, `.gemini` and `.grok` folders are scanned and listed. Gemini session history can be read.
 - Corrections: `skill_loop_log` takes your correction of a skill's output. `skill_loop_usage` shows corrections beside tool errors, and `inspect` flags them.
 - `skill_loop_usage`: which installed skills, plugin skills included, are used or unused over 30, 60 or 90 days. Optional counting hooks cover all projects, and past sessions can be read after you agree.
 - A process diagram, a data model diagram and a test record in `docs/`.

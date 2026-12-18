@@ -3,10 +3,29 @@ import { preHook } from './pre-hook.js';
 import { postHook } from './post-hook.js';
 import { promptHook, stopHook } from './turn-hooks.js';
 import { usageHook } from './usage-hook.js';
+import { readHookInput } from './read-input.js';
+import { handleAppHook, type App, type AppHookInput } from '../apps/hook.js';
 
 const command = process.argv[2];
 
+const APPS = ['codex', 'gemini', 'grok'];
+const CLAUDE_COMMANDS = ['pre-hook', 'post-hook', 'prompt-hook', 'stop-hook'];
+
 async function main() {
+  if (command === 'app-hook') {
+    const app = process.argv[3];
+    const input = APPS.includes(app) ? await readHookInput<AppHookInput>() : null;
+    process.stdout.write(JSON.stringify(input ? await handleAppHook(app as App, input) : {}));
+    return;
+  }
+  // Grok also runs the hooks in .claude/settings.json, with its own tool names.
+  if (CLAUDE_COMMANDS.includes(command)) {
+    const input = await readHookInput<AppHookInput & { workspaceRoot?: string; hookEventName?: string }>();
+    if (input?.hookEventName && input.workspaceRoot) {
+      process.stdout.write(JSON.stringify(await handleAppHook('grok', input)));
+      return;
+    }
+  }
   switch (command) {
     case 'pre-hook':
       await preHook();

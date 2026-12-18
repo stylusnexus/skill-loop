@@ -123,7 +123,7 @@ async function skillsIn(dir: string, source: Installed['source'], prefix = '', p
 /** The nearest folder up from here that holds project skills or a repository. */
 async function projectRootOf(cwd: string, home: string): Promise<string> {
   for (let dir = cwd; dir !== dirname(dir) && dir !== home; dir = dirname(dir)) {
-    for (const marker of [join('.claude', 'skills'), '.git']) {
+    for (const marker of [join('.claude', 'skills'), join('.agents', 'skills'), '.git']) {
       if (await stat(join(dir, marker)).catch(() => null)) return dir;
     }
   }
@@ -133,10 +133,12 @@ async function projectRootOf(cwd: string, home: string): Promise<string> {
 /** Personal, project and plugin skills. */
 async function installedSkills(home: string, cwd: string): Promise<Installed[]> {
   const projectRoot = await projectRootOf(cwd, home);
-  const skills = [
-    ...await skillsIn(join(projectRoot, '.claude', 'skills'), 'project'),
-    ...await skillsIn(join(home, '.claude', 'skills'), 'personal'),
-  ];
+  const skills: Installed[] = [];
+  // Claude Code's folder comes last, so it wins when two agents hold the same name.
+  for (const app of ['.grok', '.gemini', '.codex', '.agents', '.claude']) {
+    skills.push(...await skillsIn(join(projectRoot, app, 'skills'), 'project'));
+    skills.push(...await skillsIn(join(home, app, 'skills'), 'personal'));
+  }
   const raw = await readFile(join(home, '.claude', 'plugins', 'installed_plugins.json'), 'utf8').catch(() => '{}');
   let plugins: Record<string, { installPath?: string; installedAt?: string; projectPath?: string }[]> = {};
   try { plugins = JSON.parse(raw).plugins ?? {}; } catch { /* no plugin skills */ }
@@ -259,6 +261,16 @@ function skillsInRecord(record: any): string[] {
   return found;
 }
 
+/** Gemini keeps tool calls on a message, alone or inside a rewrite of the message list. */
+function geminiSkills(record: any): { skill: string; timestamp: string; id: string }[] {
+  return (record?.$set?.messages ?? [record]).flatMap((message: any) =>
+    (message?.toolCalls ?? []).flatMap((call: any) => {
+      const skills = call?.name === 'activate_skill' && typeof call.args?.name === 'string' ? [call.args.name]
+        : call?.name === 'read_file' ? skillsInText(String(call.args?.file_path ?? '')) : [];
+      return skills.map((skill: string) => ({ skill, timestamp: message.timestamp, id: String(call.id) }));
+    }));
+}
+
 async function sessionFiles(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
   const nested = await Promise.all(entries.map(e =>
@@ -269,23 +281,27 @@ async function sessionFiles(dir: string): Promise<string[]> {
 
 /** Reads past sessions. Call only when the user chose to. */
 export async function readHistory(source: HistorySource, folder?: string): Promise<UsageEvent[]> {
-  if (source === 'gemini') throw new Error('Gemini sessions cannot be read yet.');
   const dir = folder ?? (source === 'other' ? undefined : HISTORY_FOLDERS[source]);
   if (!dir) throw new Error('Give the folder to read.');
   const events: UsageEvent[] = [];
   const files = await sessionFiles(dir);
   if (files.length === 0) throw new Error(`No session files (.jsonl) in ${dir}.`);
+  // Gemini writes a message again each time it changes.
+  const seen = new Set<string>();
   for (const file of files) {
     let project = basename(dirname(file));
+    if (project === 'chats') project = basename(dirname(dirname(file)));
     for await (const line of createInterface({ input: createReadStream(file), crlfDelay: Infinity })) {
-      if (!line.includes('SKILL.md') && !line.includes('"Skill"') && !line.includes('<command-name>') && !line.includes('"session_meta"') && !line.includes('"turn_context"')) continue;
+      if (!line.includes('SKILL.md') && !line.includes('"activate_skill"') && !line.includes('"Skill"') && !line.includes('<command-name>') && !line.includes('"session_meta"') && !line.includes('"turn_context"')) continue;
       let record;
       try { record = JSON.parse(line); } catch { continue; }
       const cwd = record?.cwd ?? record?.payload?.cwd;
       if (typeof cwd === 'string') project = basename(cwd);
-      for (const skill of skillsInRecord(record)) {
-        const at = new Date(record.timestamp ?? NaN);
-        if (!Number.isNaN(at.getTime())) events.push({ skill, at: at.toISOString(), project });
+      for (const { skill, timestamp, id } of [...skillsInRecord(record).map(skill => ({ skill, timestamp: record.timestamp, id: undefined })), ...geminiSkills(record)]) {
+        const at = new Date(timestamp ?? NaN);
+        if (Number.isNaN(at.getTime()) || (id && seen.has(id))) continue;
+        if (id) seen.add(id);
+        events.push({ skill, at: at.toISOString(), project });
       }
     }
   }
