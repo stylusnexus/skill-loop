@@ -73,7 +73,7 @@ const server = new McpServer(
   },
   {
     instructions:
-      'skill-loop tracks whether the user\'s skills work. Whenever the user says the output of a skill was wrong, or asks you to redo or fix it, call skill_loop_log with skillName and correction (their words) before you continue. Do this even if no tool failed, and even if you also save the preference elsewhere. Do not log thanks or requests for new additions. Also, after you finish using a skill, call skill_loop_log with skillName and outcome. For a failure, add taskContext with the request the user made. If skill-loop hooks already logged the run, the tool says so.',
+      'skill-loop tracks whether the user\'s skills work. Two rules. 1) Every time you use a skill, call skill_loop_log with skillName and outcome (success, failure or partial) before your final reply, whether it worked or not. For a failure or partial, add taskContext with the request the user made. 2) Whenever the user says the output of a skill was wrong, or asks you to redo or fix it, call skill_loop_log with skillName and correction (their words) before you continue. Do this even if no tool failed, and even if you also save the preference elsewhere. Do not log thanks or requests for new additions.',
   }
 );
 
