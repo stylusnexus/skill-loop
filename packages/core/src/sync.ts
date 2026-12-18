@@ -56,7 +56,10 @@ export class SyncRunner {
   /**
    * Emit a generic event (amendment_proposed, etc.) to all plugins.
    */
-  async emitEvent(event: SyncEvent): Promise<void> {
+  async emitEvent(input: SyncEvent): Promise<void> {
+    const event: SyncEvent = input.type === 'run_completed'
+      ? { type: input.type, payload: sanitizeRunForSync(input.payload as SkillRun, this.allowSensitiveFields) }
+      : input;
     for (const plugin of this.plugins) {
       try {
         await plugin.emit(event);

@@ -21,8 +21,11 @@ import {
   claudeHookCommand,
   CLAUDE_HOOKS,
   usageReport,
+  recordCorrection,
+  findInstalledSkill,
   readHistory,
   HISTORY_FOLDERS,
+  trackedTelemetryWarning,
 } from '@stylusnexus/skill-loop';
 import type {
   SkillRegistry,
@@ -63,10 +66,16 @@ function hookSettingsJson(): string {
     [name, [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: claudeHookCommand(event) }] }]])) });
 }
 
-const server = new McpServer({
-  name: 'skill-loop',
-  version: '0.1.0',
-});
+const server = new McpServer(
+  {
+    name: 'skill-loop',
+    version: '0.1.0',
+  },
+  {
+    instructions:
+      'skill-loop tracks whether the user\'s skills work. Whenever the user says the output of a skill was wrong, or asks you to redo or fix it, call skill_loop_log with skillName and correction (their words) before you continue. Do this even if no tool failed, and even if you also save the preference elsewhere. Do not log thanks or requests for new additions.',
+  }
+);
 
 function getProjectRoot(): string {
   return process.env.SKILL_LOOP_PROJECT_ROOT || process.cwd();
@@ -125,6 +134,9 @@ server.registerTool(
       for (const skill of result.skills) {
         lines.push(`  ${skill.type}: ${skill.name} (${skill.referencedFiles.length} file refs, ${skill.referencedTools.length} tool refs)`);
       }
+
+      const tracked = await trackedTelemetryWarning(projectRoot, telemetryDir);
+      if (tracked) lines.push('', `WARNING: ${tracked}`);
 
       // Check if auto-detection hooks are configured
       const hookStatus = await checkHookStatus(projectRoot);
@@ -592,12 +604,17 @@ server.registerTool(
   {
     title: 'Log Skill Run',
     description:
-      'Log a skill run outcome. Use this after a skill executes to record whether it succeeded or failed. This data feeds the inspect and amend pipeline.',
+      'Log a skill run outcome. Use this after a skill executes to record whether it succeeded or failed. Also use it whenever the user corrects or rejects what a skill produced: pass correction with their words, even if no tool failed. This data feeds the inspect and amend pipeline.',
     inputSchema: z.object({
       skillName: z.string().describe('Name of the skill that ran'),
       outcome: z
         .enum(['success', 'failure', 'partial', 'unknown'])
-        .describe('Outcome of the skill run'),
+        .optional()
+        .describe('Outcome of the skill run. Required unless correction is given'),
+      correction: z
+        .string()
+        .optional()
+        .describe('What the user said was wrong with the output of a run already logged'),
       taskContext: z
         .string()
         .optional()
@@ -608,7 +625,7 @@ server.registerTool(
         .describe('Error message if the skill failed'),
     }),
   },
-  async ({ skillName, outcome, taskContext, errorDetail }) => {
+  async ({ skillName, outcome, taskContext, errorDetail, correction }) => {
     const projectRoot = getProjectRoot();
     const config = await loadConfig(projectRoot);
     const telemetryDir = join(projectRoot, config.telemetryDir);
@@ -618,6 +635,17 @@ server.registerTool(
     );
     const skill = registry?.skills.find((s) => s.name === skillName);
 
+    // Plugin skills are not in the registry, but can still be corrected.
+    if (correction) {
+      const name = skill?.name ?? await findInstalledSkill(skillName, projectRoot);
+      if (!name) {
+        return { content: [{ type: 'text' as const, text: `No installed skill is named "${skillName}".` }], isError: true };
+      }
+      await recordCorrection(telemetryDir, name, correction);
+      // Only registered skills have runs. Saying "error" here would make the agent save it again.
+      if (!outcome || !skill) return { content: [{ type: 'text' as const, text: `Recorded a correction for "${name}"` }] };
+    }
+
     if (!skill) {
       return {
         content: [
@@ -626,7 +654,11 @@ server.registerTool(
             text: `Skill "${skillName}" not found in registry. Run \`npx skill-loop init\` first.`,
           },
         ],
+        isError: true,
       };
+    }
+    if (!outcome) {
+      return { content: [{ type: 'text' as const, text: 'Give an outcome or a correction.' }], isError: true };
     }
 
     const run: SkillRun = {
@@ -1088,7 +1120,8 @@ server.registerTool(
         return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true };
       }
     }
-    const report = await usageReport({ projectRoot: getProjectRoot(), days, history });
+    const root = getProjectRoot();
+    const report = await usageReport({ projectRoot: root, days, history, telemetryDir: join(root, (await loadConfig(root)).telemetryDir) });
     const note = report.countingSince
       ? 'Counts cover only Claude Code hooks and the sessions read now. A skill used in another app can look unused.\n'
       : 'Nothing has been counted yet, so no skill is called unused. `skill-loop init` can turn counting on.\n';

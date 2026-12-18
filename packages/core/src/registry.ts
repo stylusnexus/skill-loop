@@ -3,6 +3,7 @@ import { join, relative, resolve, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { SkillRegistry, SkillRecord, SkillSource, SkillScope } from './types.js';
 import { readJson, writeJsonAtomic } from './storage.js';
+import { keepOutOfGit } from './private.js';
 import { parseSkillFile, extractReferencedFiles, extractReferencedTools } from './parser.js';
 
 const REGISTRY_FILE = 'registry.json';
@@ -53,6 +54,7 @@ export class RegistryManager {
 
     this.registry = { schemaVersion: CURRENT_SCHEMA_VERSION, skills };
     await writeJsonAtomic(join(this.telemetryDir, REGISTRY_FILE), this.registry);
+    await keepOutOfGit(this.projectRoot, this.telemetryDir);
     return this.registry;
   }
 

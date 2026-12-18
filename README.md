@@ -74,6 +74,10 @@ skills are unused over 90 days?" skill-loop only reports. It removes nothing.
   take most of a minute. In apps that cannot ask you, run
   `skill-loop usage --read-history claude` yourself. Gemini sessions cannot be
   read yet.
+- **Wrong results:** when you correct what a skill produced, your agent records
+  your words with `skill_loop_log`. The report shows tool errors and corrections
+  for this project as two numbers. Rate limits, network failures and tools you
+  stopped are not counted as skill errors. An agent can miss a correction.
 - **Not enough history:** a skill is not called unused until counting covers the
   whole period.
 - **Limits:** project skills and project plugins are listed for the current

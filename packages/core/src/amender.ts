@@ -1,4 +1,5 @@
 import { readFile, writeFile, mkdir, copyFile, stat, readdir, unlink } from 'node:fs/promises';
+import { privateTextProblem } from './private.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join, dirname, relative, resolve, isAbsolute } from 'node:path';
@@ -533,6 +534,16 @@ export class Amender {
       throw new Error('The frontmatter must stay the same. It controls when the skill runs and which tools it may use.');
     }
     if (Buffer.byteLength(newContent) > MAX_PROPOSAL_BYTES) throw new Error('The new content is too large');
+    const known = new Set(content.split('\n'));
+    const corrections = await readJsonl<{ note: string }>(join(this.telemetryDir, 'corrections.jsonl'));
+    const privacy = privateTextProblem(
+      newContent.split('\n').filter(line => !known.has(line)).join('\n'),
+      content,
+      // Every saved run, not only this skill's recent failures.
+      [...runs.flatMap(r => [r.input, r.taskContext, r.errorDetail, ...(r.context ?? [])]), ...corrections.map(c => c.note)]
+        .filter((v): v is string => !!v),
+    );
+    if (privacy) throw new Error(`The new content was refused: ${privacy}`);
     const problem = await branchEditProblem(this.projectRoot, skill.filePath);
     if (problem) throw new Error(`Cannot change ${skill.filePath}: ${problem}`);
     const { stdout } = await execFileAsync('git', ['status', '--porcelain'], { cwd: this.projectRoot });
@@ -688,26 +699,19 @@ export class Amender {
   }
 
   private addFailureContext(content: string, failures: SkillRun[]): string {
-    const errorDetails = failures
-      .filter(r => r.errorDetail)
-      .map(r => r.errorDetail!)
-      .slice(-5);
-
-    if (errorDetails.length === 0) return content;
+    // Skill files are shared through git: say how many failed, never what the errors said.
+    const count = failures.filter(r => r.errorDetail).length;
+    if (count === 0) return content;
 
     if (content.includes('## Known Issues (auto-detected by skill-loop)')) {
       content = content.replace(/\n## Known Issues \(auto-detected by skill-loop\)[\s\S]*?Consider these failure modes when executing this skill\.\n?/, '');
     }
 
-    const unique = [...new Set(errorDetails.map(e => e.slice(0, 100)))];
-
     const section = [
       '',
       '## Known Issues (auto-detected by skill-loop)',
       '',
-      'The following errors have been observed during recent runs:',
-      '',
-      ...unique.map(e => `- ${e}`),
+      `Recent runs hit errors (${count}). Run \`skill-loop inspect\` to read them on your machine.`,
       '',
       'Consider these failure modes when executing this skill.',
       '',

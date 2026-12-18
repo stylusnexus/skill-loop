@@ -1,4 +1,4 @@
-import { RegistryManager, loadConfig, claudeHookCommand, CLAUDE_HOOKS, USAGE_HOOKS, startTracking, type ClaudeHookEvent } from '@stylusnexus/skill-loop';
+import { RegistryManager, loadConfig, claudeHookCommand, CLAUDE_HOOKS, USAGE_HOOKS, startTracking, type ClaudeHookEvent, trackedTelemetryWarning } from '@stylusnexus/skill-loop';
 import { readFile, writeFile, mkdir, copyFile, stat, rename, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -25,6 +25,8 @@ export async function initCommand(projectRoot: string): Promise<void> {
 
   const registry = new RegistryManager(projectRoot, telemetryDir);
   const result = await registry.scan(config.skillPaths, config.globalSkillPaths);
+  const tracked = await trackedTelemetryWarning(projectRoot, telemetryDir);
+  if (tracked) console.log(`WARNING: ${tracked}`);
   const localCount = result.skills.filter(s => s.source === 'local').length;
   const installedCount = result.skills.filter(s => s.source === 'installed').length;
   const globalCount = result.skills.filter(s => s.scope === 'global').length;

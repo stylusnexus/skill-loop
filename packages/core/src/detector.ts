@@ -14,8 +14,10 @@ import type {
 } from './types.js';
 import { readJson, writeJsonAtomic } from './storage.js';
 import { TelemetryWriter } from './telemetry.js';
-import { snapshotWorkspace, keepSnapshot } from './snapshot.js';
+import { snapshotWorkspace, keepSnapshot, pruneSnapshots } from './snapshot.js';
 import { scrubCredentials, prepareInput, inputForOutcome } from './run-input.js';
+import { isNoiseError } from './corrections.js';
+import { keepOutOfGit } from './private.js';
 
 // ─── Registry Cache ───────────────────────────────────────────────
 
@@ -267,6 +269,7 @@ async function deleteRun(run: OpenRun): Promise<void> {
 }
 
 async function pruneExpiredSessions(
+  projectRoot: string,
   telemetryDir: string,
   windowMs: number,
 ): Promise<void> {
@@ -274,12 +277,13 @@ async function pruneExpiredSessions(
   for (const run of await openRuns(telemetryDir)) {
     const { session } = run;
     if (now - new Date(session.lastActivityAt).getTime() <= windowMs) continue;
-    await commitSession(telemetryDir, session, session.errorDetail ? 'failure' : 'unknown', session.errorDetail);
+    await commitSession(projectRoot, telemetryDir, session, session.errorDetail ? 'failure' : 'unknown', session.errorDetail);
     await deleteRun(run);
   }
 }
 
 async function commitSession(
+  projectRoot: string,
   telemetryDir: string,
   session: DetectionSession,
   outcome: RunOutcome,
@@ -306,6 +310,7 @@ async function commitSession(
 
   const writer = new TelemetryWriter(telemetryDir);
   await writer.logRun(run);
+  if (run.snapshot) await keepSnapshot(projectRoot, telemetryDir, run.id, run.snapshot);
 }
 
 function mergeSignals(
@@ -469,7 +474,7 @@ export class DetectionPipeline {
 
     const skillId = detection.primarySignal.skillId;
 
-    await pruneExpiredSessions(this.telemetryDir, this.config.sessionWindowMs);
+    await pruneExpiredSessions(this.projectRoot, this.telemetryDir, this.config.sessionWindowMs);
     const existingSession = await findActiveSession(this.telemetryDir, skillId, event.session_id);
 
     if (existingSession) {
@@ -511,7 +516,7 @@ export class DetectionPipeline {
   async handlePostEvent(event: PostEvent): Promise<void> {
     if (!this.config.enabled) return;
 
-    const error = event.tool_error && !event.is_interrupt
+    const error = event.tool_error && !event.is_interrupt && !isNoiseError(event.tool_error)
       ? scrubCredentials(event.tool_error).slice(0, 500)
       : undefined;
 
@@ -532,8 +537,9 @@ export class DetectionPipeline {
 
     if (!this.shouldCloseSession(run.session, event)) return;
 
-    const outcome: RunOutcome = error ? 'failure' : 'success';
-    await commitSession(this.telemetryDir, run.session, outcome, error);
+    // A noise error says nothing about the skill: neither a failure nor a pass.
+    const outcome: RunOutcome = error ? 'failure' : event.tool_error ? 'unknown' : 'success';
+    await commitSession(this.projectRoot, this.telemetryDir, run.session, outcome, error);
     await deleteRun(run);
   }
 
@@ -545,7 +551,10 @@ export class DetectionPipeline {
 
     // An interrupted reply never reaches Stop, so its outcome is not known.
     await this.handleStopEvent(sessionId, 'unknown');
+    // Projects set up before this existed get it on their next prompt.
+    await keepOutOfGit(this.projectRoot, this.telemetryDir);
     await pruneTurns(this.telemetryDir);
+    await pruneSnapshots(this.telemetryDir);
     const previous = await readTurn(this.telemetryDir, sessionId);
     const turn: Turn = {
       prompt: prepareInput(prompt),
@@ -564,10 +573,9 @@ export class DetectionPipeline {
     for (const run of await openRuns(this.telemetryDir, sessionId)) {
       const { errorDetail } = run.session;
       const outcome = errorDetail ? 'failure' : cleanOutcome;
-      await commitSession(this.telemetryDir, run.session, outcome, errorDetail);
+      await commitSession(this.projectRoot, this.telemetryDir, run.session, outcome, errorDetail);
       if (outcome === 'failure') {
         failed.push(run.session.skillId);
-        if (run.session.snapshot) await keepSnapshot(this.projectRoot, run.session.runId, run.session.snapshot);
       }
       await deleteRun(run);
     }

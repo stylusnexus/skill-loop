@@ -1,4 +1,5 @@
 import { stat, access, mkdir } from 'node:fs/promises';
+import { readCorrections } from './corrections.js';
 import { join } from 'node:path';
 import type {
   SkillRegistry,
@@ -72,6 +73,9 @@ export class Inspector {
     const patterns: SkillPattern[] = [];
     const flagged: FlaggedSkill[] = [];
 
+    const corrections = await readCorrections(this.telemetryDir);
+    const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
+
     for (const skill of skills) {
       const skillRuns = recentRuns.filter(r => r.skillId === skill.id);
       const totalRuns = skillRuns.length;
@@ -129,6 +133,8 @@ export class Inspector {
 
       // Flag issues
       const reasons: string[] = [];
+      const corrected = corrections.filter(c => c.skill === skill.name && c.at >= since).length;
+      if (corrected > 0) reasons.push(`You corrected this skill's output ${corrected} time(s)`);
       if (failureRate >= this.config.thresholds.failureRateAlert && totalRuns >= 3) {
         reasons.push(`Failure rate ${(failureRate * 100).toFixed(0)}% exceeds threshold ${(this.config.thresholds.failureRateAlert * 100).toFixed(0)}%`);
       }

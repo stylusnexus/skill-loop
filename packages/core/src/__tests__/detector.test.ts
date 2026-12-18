@@ -169,6 +169,25 @@ describe('DetectionPipeline', () => {
       expect(runs[0].outcome).toBe('failure');
       expect(runs[0].errorDetail).toBe('something broke');
     });
+
+    it('does not record a rate limit as success or failure', async () => {
+      await setupRegistry();
+      const pipeline = createPipeline();
+
+      await pipeline.handlePreEvent({
+        tool_name: 'Skill',
+        tool_input: { skill: 'test-skill' },
+      });
+
+      await pipeline.handlePostEvent({
+        tool_name: 'Skill',
+        tool_error: 'API rate limit exceeded',
+      });
+
+      const runs = await readJsonl<SkillRun>(join(telemetryDir, 'runs.jsonl'));
+      expect(runs).toHaveLength(1);
+      expect(runs[0].outcome).toBe('unknown');
+    });
   });
 
   describe('SKILL.md read detection', () => {

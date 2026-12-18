@@ -2,6 +2,9 @@ import { appendFile, mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
+import { readJson, readJsonl } from './storage.js';
+import { readCorrections, isNoiseError } from './corrections.js';
+import type { SkillRegistry, SkillRun } from './types.js';
 import { basename, dirname, join, sep } from 'node:path';
 
 /** One use of a skill. Nothing about what was asked is kept. */
@@ -20,6 +23,10 @@ export interface SkillUsage {
   uses: number;
   lastUsed: string | null;
   projects: string[];
+  /** Runs in this project that hit a tool error, noise left out. */
+  toolErrors: number;
+  /** Times the user said the output was wrong, in this project. */
+  corrections: number;
 }
 
 export interface UsageReport {
@@ -152,11 +159,17 @@ function match(name: string, skills: Installed[]): Installed | undefined {
   return short.length === 1 ? short[0] : undefined;
 }
 
+/** The installed skill a name refers to, plugin skills included. */
+export async function findInstalledSkill(name: string, projectRoot: string, home = homedir()): Promise<string | null> {
+  return match(name, await installedSkills(home, projectRoot))?.name ?? null;
+}
+
 export async function usageReport(options: {
   projectRoot: string;
   days: 30 | 60 | 90;
   home?: string;
   history?: UsageEvent[];
+  telemetryDir?: string;
 }): Promise<UsageReport> {
   const home = options.home ?? homedir();
   const installed = await installedSkills(home, options.projectRoot);
@@ -170,6 +183,27 @@ export async function usageReport(options: {
   for (const event of events) {
     const skill = match(event.skill, installed);
     if (skill) byName.set(skill.name, [...byName.get(skill.name) ?? [], event]);
+  }
+
+  const telemetryDir = options.telemetryDir ?? join(options.projectRoot, '.skill-telemetry');
+  const registry = await readJson<SkillRegistry>(join(telemetryDir, 'registry.json')).catch(() => null);
+  const idToName = new Map((registry?.skills ?? []).map(s => [s.id, match(s.name, installed)?.name]));
+  const countByName = (rows: { skillId: string; at: string }[]) => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const name = idToName.get(row.skillId);
+      if (name && Date.parse(row.at) >= cutoff) counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const runs = await readJsonl<SkillRun>(join(telemetryDir, 'runs.jsonl'));
+  const errors = countByName(runs
+    .filter(r => r.outcome === 'failure' && r.errorDetail && !isNoiseError(r.errorDetail))
+    .map(r => ({ skillId: r.skillId, at: r.timestamp })));
+  const corrected = new Map<string, number>();
+  for (const correction of await readCorrections(telemetryDir)) {
+    const name = match(correction.skill, installed)?.name;
+    if (name && Date.parse(correction.at) >= cutoff) corrected.set(name, (corrected.get(name) ?? 0) + 1);
   }
 
   const skills = installed.map((skill): SkillUsage => {
@@ -186,6 +220,8 @@ export async function usageReport(options: {
       uses: uses.length,
       lastUsed: uses.map(u => u.at).sort().pop() ?? null,
       projects: [...new Set(uses.map(u => u.project))].sort(),
+      toolErrors: errors.get(skill.name) ?? 0,
+      corrections: corrected.get(skill.name) ?? 0,
     };
   }).sort((a, b) => a.uses - b.uses || a.name.localeCompare(b.name));
 

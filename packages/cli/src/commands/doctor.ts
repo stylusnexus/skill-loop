@@ -1,4 +1,4 @@
-import { loadConfig, readJson, readJsonl } from '@stylusnexus/skill-loop';
+import { loadConfig, readJson, readJsonl, trackedTelemetryWarning } from '@stylusnexus/skill-loop';
 import type { SkillRegistry, RunsIndex, SkillRun } from '@stylusnexus/skill-loop';
 import { join } from 'node:path';
 import { stat, readdir } from 'node:fs/promises';
@@ -16,6 +16,12 @@ export async function doctorCommand(projectRoot: string): Promise<void> {
 
   console.log('Running diagnostics...\n');
   let issues = 0;
+
+  const tracked = await trackedTelemetryWarning(projectRoot, telemetryDir);
+  if (tracked) {
+    console.log(`[WARN] ${tracked}`);
+    issues++;
+  }
 
   // 1. Check registry exists
   const registry = await readJson<SkillRegistry>(join(telemetryDir, 'registry.json'));
