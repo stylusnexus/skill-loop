@@ -2,8 +2,9 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, mkdtemp, readdir, readFile, rename, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { readJson, readJsonl } from './storage.js';
+import { relativePath } from './replay.js';
 import { snapshotStore } from './snapshot.js';
 import type { SkillRun, SkillRegistry } from './types.js';
 
@@ -109,4 +110,59 @@ export async function createFixture(
   await writeFile(suitePath, JSON.stringify(suite, null, 2) + '\n');
 
   return { suitePath, workspaceDir, task };
+}
+
+const MAX_EXPECTED_BYTES = 256 * 1024;
+const MAX_EXPECTED_FILES = 20;
+
+export type ExpectedResult =
+  | { kind: 'exact-output'; expectedOutput: string }
+  | { kind: 'exact-files'; files: Array<{ path: string; content: string }> };
+
+/** Accepts only the two shapes replay can check. A draft from an agent is data, so every field is checked. */
+export function validateExpectedResult(value: unknown): ExpectedResult {
+  const v = value as Record<string, unknown> | null;
+  if (v?.kind === 'exact-output') {
+    if (typeof v.expectedOutput !== 'string' || !v.expectedOutput.trim()) throw new Error('The expected output is empty.');
+    if (Buffer.byteLength(v.expectedOutput) > MAX_EXPECTED_BYTES) throw new Error('The expected output is too large.');
+    return { kind: 'exact-output', expectedOutput: v.expectedOutput };
+  }
+  if (v?.kind === 'exact-files') {
+    const files = v.files;
+    if (!Array.isArray(files) || files.length < 1 || files.length > MAX_EXPECTED_FILES) throw new Error(`Give 1 to ${MAX_EXPECTED_FILES} expected files.`);
+    let bytes = 0;
+    const seen = new Set<string>();
+    const checked = files.map(f => {
+      if (!f || typeof f.path !== 'string' || typeof f.content !== 'string') throw new Error('Each expected file needs a path and content.');
+      // The same rules replay applies, so a saved draft can never make replay reject the whole suite.
+      try { relativePath(f.path, 'Expected file path'); } catch { throw new Error(`Expected file path must use "/" and stay inside the workspace: ${JSON.stringify(f.path)}`); }
+      // Compared in lower case: on macOS and Windows "A" and "a" are one file.
+      const key = f.path.toLowerCase();
+      if (seen.has(key)) throw new Error(`Expected file listed twice: ${f.path}`);
+      seen.add(key);
+      bytes += Buffer.byteLength(f.content);
+      return { path: f.path, content: f.content };
+    });
+    if (bytes > MAX_EXPECTED_BYTES) throw new Error('The expected files are too large.');
+    return { kind: 'exact-files', files: checked };
+  }
+  throw new Error('The expected result must be exact-output or exact-files.');
+}
+
+/** Makes the test case from a failed run and saves the expected result an agent drafted. */
+export async function createFixtureWithExpectedResult(
+  projectRoot: string,
+  telemetryDir: string,
+  runId: string,
+  outDir: string,
+  expected: unknown,
+  include: string[] = [],
+): Promise<FixtureResult> {
+  const oracle = validateExpectedResult(expected);
+  const result = await createFixture(projectRoot, telemetryDir, runId, outDir, include);
+  const raw = JSON.parse(await readFile(result.suitePath, 'utf8'));
+  const fixture = raw.fixtures.find((f: { workspace?: string }) => f.workspace === basename(result.workspaceDir));
+  fixture.oracle = oracle;
+  await writeFile(result.suitePath, JSON.stringify(raw, null, 2) + '\n');
+  return result;
 }

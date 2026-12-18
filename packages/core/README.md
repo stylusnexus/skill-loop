@@ -86,6 +86,10 @@ import { preHook, postHook } from '@stylusnexus/skill-loop';
 
 These are used by the `skill-loop-claude` binary (included in this package) to feed Claude Code's PreToolUse/PostToolUse hook events into the detection pipeline.
 
+A skill typed as a slash command (`/name`) never calls the Skill tool. The prompt hook opens its run when `name` is in the registry. Hooks find the project by looking up the folder tree for `.skill-telemetry/registry.json` (`findProjectRoot`), so sessions in a worktree or subfolder are logged.
+
+Your agent can save a drafted expected result for a replay test case with `createFixtureWithExpectedResult` (the MCP tool `skill_loop_expected_result` asks you first).
+
 ### Any platform
 
 ```typescript
