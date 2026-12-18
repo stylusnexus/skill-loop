@@ -126,8 +126,11 @@ for the list and the limits.
   `skill_loop_failures` and saves its version with `skill_loop_propose`, after you
   say yes.
 - It does not judge the quality of an answer. Automatic logging sees failed tools, not wrong results.
-- It does not write expected results. `skill-loop fixture` builds a test case from
-  a failed run, and you say what the right result is.
+- It cannot know the right result by itself. Your agent drafts the expected result
+  with `skill_loop_expected_result` and shows it to you. Nothing is saved until you
+  say yes. `skill-loop fixture` builds a test case from a failed run, and you can
+  write the expected result yourself. A wrong draft that you accept gives a wrong
+  verdict, so read it.
 - It does not include a runner for a real model. See [replay](docs/replay.md).
 - It does not merge or publish anything.
 
@@ -379,6 +382,7 @@ For programmatic use, individual tools are also available:
 | `skill_loop_amend` | Propose SKILL.md fixes (legacy branch mode) |
 | `skill_loop_evaluate` | Measure a snapshotted amendment; absent replay evidence is inconclusive |
 | `skill_loop_replay` | Compare selected agent or skill definition files without installing either |
+| `skill_loop_expected_result` | Save the expected result your agent drafted for a failed run's test case, after you say yes |
 | `skill_loop_amendments` | List amendment history with status filter |
 
 ## How it works

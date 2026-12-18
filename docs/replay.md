@@ -91,6 +91,32 @@ whether you want a fix. Nothing is drafted until you say so.
    symlink. In clients that can ask, it is refused unless you said yes in step 1.
 4. Measure it with `skill_loop_evaluate`. You decide whether to merge.
 
+## Expected results written by your agent
+
+A test case needs the result a correct run would give. Your agent can draft it
+from the failed run, your corrections and the files.
+
+1. The agent calls `skill_loop_expected_result` with a `runId` from
+   `skill_loop_failures`, and either `expectedOutput` (the exact final text) or
+   `files` (exact contents of files the run should leave).
+2. The tool checks the draft first: it must not be empty. File paths must follow
+   replay's rules (relative, "/" only, no "." or ".." parts) and not repeat when
+   case is ignored. The draft must be short enough to show you in full (about
+   6,000 characters), because you must see all of what you approve. The run must
+   exist and have a saved request.
+3. In clients that support MCP elicitation, the tool shows you the draft and asks.
+   In other clients the agent must show you the draft and pass `userAgreed: true`
+   only after you say yes. If you say no, nothing is saved.
+4. The tool writes the test case to `.skill-telemetry/fixtures/` with the expected
+   result in place. Replay and `skill_loop_evaluate` can then measure a fix.
+
+A draft that you accept becomes the standard a fix is measured against. If it is
+wrong, a wrong fix can pass and a right fix can fail. The same agent may have
+written the fix, and it could draft an answer that matches its own fix. Your yes
+is the only independent check. The prompt shows your original request. Say yes
+only if the draft is what you asked for and wanted, not because it matches the fix.
+Call this "agent-drafted, user-confirmed" testing, not independent testing.
+
 ## Fixture suite
 
 A fixture directory contains `suite.json`:

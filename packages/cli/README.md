@@ -296,6 +296,7 @@ or `replay --baseline <file> --candidate <file> --fixtures <dir> --runner <execu
 for agent/skill files. Both print JSON; exit 0 means accepted, 1 rejected or invalid
 invocation, and 2 inconclusive. No implicit model calls, installs, or branch deletion.
 The MCP tools `skill_loop_evaluate` and `skill_loop_replay` expose the same verdicts.
+Your agent can draft the expected result for a test case with `skill_loop_expected_result`; you see it and say yes first.
 See [runner setup, fixture oracles, limits, and the local example](../../docs/replay.md).
 
 ## Unused skills

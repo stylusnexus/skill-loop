@@ -26,7 +26,8 @@ export { DetectionPipeline, scoreDetection, listSessions, computeDetectionStats,
 export type { PreEvent, PostEvent, DetectionStats } from './detector.js';
 export { preHook, postHook, claudeHookCommand, CLAUDE_HOOKS, USAGE_HOOKS } from './adapters/claude/index.js';
 export type { ClaudeHookEvent } from './adapters/claude/index.js';
-export { createFixture } from './fixture.js';
+export { createFixture, createFixtureWithExpectedResult, validateExpectedResult } from './fixture.js';
+export type { ExpectedResult } from './fixture.js';
 export type { FixtureResult } from './fixture.js';
 export { inputForOutcome, scrubCredentials } from './run-input.js';
 export { logSkillRun } from './adapters/log-skill-run.js';

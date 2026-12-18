@@ -76,7 +76,7 @@ export function sha256(content: string | Buffer): string {
   return createHash('sha256').update(content).digest('hex');
 }
 
-function relativePath(value: string, label: string): string {
+export function relativePath(value: string, label: string): string {
   if (typeof value !== 'string' || !value || isAbsolute(value) || value.includes('\\') || value.includes('\0')) {
     throw new Error(`${label} must be a relative path`);
   }
