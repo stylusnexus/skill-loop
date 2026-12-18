@@ -269,6 +269,7 @@ async function deleteRun(run: OpenRun): Promise<void> {
 }
 
 async function pruneExpiredSessions(
+  projectRoot: string,
   telemetryDir: string,
   windowMs: number,
 ): Promise<void> {
@@ -276,12 +277,13 @@ async function pruneExpiredSessions(
   for (const run of await openRuns(telemetryDir)) {
     const { session } = run;
     if (now - new Date(session.lastActivityAt).getTime() <= windowMs) continue;
-    await commitSession(telemetryDir, session, session.errorDetail ? 'failure' : 'unknown', session.errorDetail);
+    await commitSession(projectRoot, telemetryDir, session, session.errorDetail ? 'failure' : 'unknown', session.errorDetail);
     await deleteRun(run);
   }
 }
 
 async function commitSession(
+  projectRoot: string,
   telemetryDir: string,
   session: DetectionSession,
   outcome: RunOutcome,
@@ -308,6 +310,7 @@ async function commitSession(
 
   const writer = new TelemetryWriter(telemetryDir);
   await writer.logRun(run);
+  if (run.snapshot) await keepSnapshot(projectRoot, telemetryDir, run.id, run.snapshot);
 }
 
 function mergeSignals(
@@ -471,7 +474,7 @@ export class DetectionPipeline {
 
     const skillId = detection.primarySignal.skillId;
 
-    await pruneExpiredSessions(this.telemetryDir, this.config.sessionWindowMs);
+    await pruneExpiredSessions(this.projectRoot, this.telemetryDir, this.config.sessionWindowMs);
     const existingSession = await findActiveSession(this.telemetryDir, skillId, event.session_id);
 
     if (existingSession) {
@@ -536,7 +539,7 @@ export class DetectionPipeline {
 
     // A noise error says nothing about the skill: neither a failure nor a pass.
     const outcome: RunOutcome = error ? 'failure' : event.tool_error ? 'unknown' : 'success';
-    await commitSession(this.telemetryDir, run.session, outcome, error);
+    await commitSession(this.projectRoot, this.telemetryDir, run.session, outcome, error);
     await deleteRun(run);
   }
 
@@ -570,10 +573,9 @@ export class DetectionPipeline {
     for (const run of await openRuns(this.telemetryDir, sessionId)) {
       const { errorDetail } = run.session;
       const outcome = errorDetail ? 'failure' : cleanOutcome;
-      await commitSession(this.telemetryDir, run.session, outcome, errorDetail);
+      await commitSession(this.projectRoot, this.telemetryDir, run.session, outcome, errorDetail);
       if (outcome === 'failure') {
         failed.push(run.session.skillId);
-        if (run.session.snapshot) await keepSnapshot(this.telemetryDir, run.session.runId, run.session.snapshot);
       }
       await deleteRun(run);
     }

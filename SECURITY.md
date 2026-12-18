@@ -53,6 +53,8 @@ save them.
 - A secret in any other file that git does not ignore is copied. Add such files
   to `.gitignore`.
 - A backup or cloud folder that includes your project includes the copies.
+- Each failed run keeps a compressed copy of all the project files that git does
+  not ignore. In a large project this uses disk space until `gc` prunes the run.
 
 ## Delete the copies
 

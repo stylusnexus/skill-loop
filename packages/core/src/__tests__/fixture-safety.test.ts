@@ -103,7 +103,7 @@ describe('test case safety', () => {
 
   it('deletes the stored snapshot when the run is pruned', async () => {
     const { tel, snapshot } = await failedRun(dir, 'none.md', '2020-01-01T00:00:00.000Z');
-    await keepSnapshot(tel, 'abcdef12-run', snapshot!);
+    await keepSnapshot(dir, tel, 'abcdef12-run', snapshot!);
     await gc(tel, DEFAULT_CONFIG);
     await expect(access(snapshotStore(tel, snapshot!))).rejects.toThrow();
   });

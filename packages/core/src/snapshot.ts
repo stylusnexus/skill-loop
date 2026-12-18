@@ -84,9 +84,22 @@ async function tooMuchChanged(projectRoot: string): Promise<boolean> {
   return bytes > MAX_CHANGED_BYTES;
 }
 
-/** Marks the snapshot of a failed run, so pruning leaves it. */
-export async function keepSnapshot(telemetryDir: string, runId: string, commit: string): Promise<void> {
+/**
+ * Keeps the snapshot of a failed run. It is marked so pruning leaves it, and
+ * every object it needs is copied in: the project may later delete its own.
+ */
+export async function keepSnapshot(projectRoot: string, telemetryDir: string, runId: string, commit: string): Promise<void> {
+  await copyObjects(projectRoot, snapshotStore(telemetryDir, commit), commit).catch(() => {});
   await writeFile(join(snapshotStore(telemetryDir, commit), `keep-${runId}`), '').catch(() => {});
+}
+
+async function copyObjects(projectRoot: string, store: string, commit: string): Promise<void> {
+  const projectObjects = resolve(projectRoot, await git(projectRoot, ['rev-parse', '--git-path', 'objects']));
+  await mkdir(join(store, 'pack'), { recursive: true });
+  const env = { ...process.env, GIT_OBJECT_DIRECTORY: store, GIT_ALTERNATE_OBJECT_DIRECTORIES: projectObjects };
+  const packing = run('git', ['pack-objects', '-q', '--revs', join(store, 'pack', 'pack')], { cwd: projectRoot, env, timeout: 60_000 });
+  packing.child.stdin?.end(`${commit}\n`);
+  await packing;
 }
 
 const UNKEPT_MS = 24 * 60 * 60 * 1000;

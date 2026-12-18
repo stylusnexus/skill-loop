@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { RegistryManager } from '../registry.js';
 import { trackedTelemetryWarning, keepOutOfGit } from '../private.js';
-import { snapshotWorkspace } from '../snapshot.js';
+import { snapshotWorkspace, keepSnapshot, snapshotStore } from '../snapshot.js';
+import { DetectionPipeline } from '../detector.js';
+import { readdir } from 'node:fs/promises';
 import { scrubCredentials } from '../run-input.js';
 import { SyncRunner } from '../sync.js';
 import { Amender } from '../amender.js';
@@ -99,6 +101,36 @@ describe('saved text stays on this machine', () => {
     await keepOutOfGit(join(dir, '.claude'), outside);
     await writeFile(join(outside, 'runs.jsonl'), '{}\n');
     expect(git('status', '--porcelain', '--untracked-files=all')).not.toContain('shared-telemetry');
+  });
+
+  it('keeps a failed run restorable after the project deletes its history', async () => {
+    await writeFile(join(dir, 'work.txt'), 'first');
+    git('add', 'work.txt');
+    git('commit', '-qm', 'second');
+    const snapshot = (await snapshotWorkspace(dir, telemetry))!;
+    await keepSnapshot(dir, telemetry, 'r1', snapshot);
+    git('reset', '-q', '--hard', 'HEAD~1');
+    git('reflog', 'expire', '--expire=now', '--all');
+    git('gc', '-q', '--prune=now');
+    const env = { ...process.env, GIT_ALTERNATE_OBJECT_DIRECTORIES: snapshotStore(telemetry, snapshot) };
+    expect(execFileSync('git', ['show', `${snapshot}:work.txt`], { cwd: dir, env }).toString()).toBe('first');
+  });
+
+  it('keeps the snapshot of a failure that is closed because it expired', async () => {
+    const pipeline = new DetectionPipeline(dir, telemetry, (await loadConfig(dir)).detection);
+    await pipeline.handlePromptEvent('s', 'deploy it');
+    await pipeline.handlePreEvent({ tool_name: 'Skill', tool_input: { skill: 'deploy' }, session_id: 's' });
+    await pipeline.handlePostEvent({ tool_name: 'Bash', tool_error: 'boom happened', session_id: 's' });
+    const sessions = join(telemetry, '.sessions');
+    for (const name of await readdir(sessions)) {
+      if (!name.endsWith('.json')) continue;
+      const data = JSON.parse(await readFile(join(sessions, name), 'utf8'));
+      await writeFile(join(sessions, name), JSON.stringify({ ...data, lastActivityAt: '2020-01-01T00:00:00.000Z' }));
+    }
+    await pipeline.handlePreEvent({ tool_name: 'Skill', tool_input: { skill: 'deploy' }, session_id: 'other' });
+    const run = JSON.parse((await readFile(join(telemetry, 'runs.jsonl'), 'utf8')).split('\n')[0]);
+    expect(run.outcome).toBe('failure');
+    expect(await readdir(snapshotStore(telemetry, run.snapshot))).toContain(`keep-${run.id}`);
   });
 
   it('sanitizes runs sent as generic events', async () => {
