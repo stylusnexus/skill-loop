@@ -132,8 +132,7 @@ for the list and the limits.
 - It does not merge or publish anything.
 
 See the [test record](docs/testing.md) for what is proven and what is not. The
-failure capture and replay described here are in version 0.4.0, which is not yet
-on npm.
+failure capture and replay described here need version 0.4.0 or later.
 
 ## Packages
 

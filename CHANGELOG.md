@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
 ### Added
 - Hooks for Codex, Gemini CLI and Grok (`skill-loop-claude app-hook <app>`). `init` offers to add them. Gemini and Grok are not yet tested on real sessions.
 - Replay runners for Codex and Gemini in `packages/cli/examples/runners/`.
