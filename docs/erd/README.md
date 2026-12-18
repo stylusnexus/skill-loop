@@ -13,5 +13,10 @@ Lines use crow's foot notation. The legend is at the bottom of the diagram.
 
 [Editable source](skill-loop-data.html)
 
+The Run record also carries `platform`, `userFeedback` and `reportedBy`. The
+expected result in a test case is drafted by your agent and approved by you, or
+written by you. One record is not shown: `~/.skill-loop/usage.jsonl`, a log of
+skill use across all your projects, kept in your home folder.
+
 The fields shown are a selection. The full types are in
 `packages/core/src/types.ts`.
