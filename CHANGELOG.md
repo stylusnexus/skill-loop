@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-17
+
 ### Fixed
 - A skill typed as a slash command (`/sl review`) is now logged. Claude Code does not call the Skill tool for it, so no hook saw it. The prompt hook now opens the run. Run `skill-loop init` to add the prompt and stop hooks if you have not.
 - Hooks now find the project from a subfolder or worktree. Before, a session that ran in `.claude/worktrees/...` or a subfolder dropped every run without a message, because the hooks looked for `.skill-telemetry` only in the folder Claude Code was in. They look upward, then at `CLAUDE_PROJECT_DIR`.
