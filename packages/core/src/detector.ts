@@ -551,7 +551,8 @@ export class DetectionPipeline {
   async handlePromptEvent(sessionId: string, prompt: string): Promise<void> {
     if (!this.config.enabled) return;
     // Do nothing in projects that never ran `skill-loop init`.
-    if (!(await getRegistry(join(this.telemetryDir, 'registry.json')))) return;
+    const registry = await getRegistry(join(this.telemetryDir, 'registry.json'));
+    if (!registry) return;
 
     // An interrupted reply never reaches Stop, so its outcome is not known.
     await this.handleStopEvent(sessionId, 'unknown');
@@ -567,6 +568,12 @@ export class DetectionPipeline {
       active: true,
     };
     await writeJsonAtomic(turnPath(this.telemetryDir, sessionId), turn);
+
+    // A skill typed as /name never calls the Skill tool, so no tool hook sees it.
+    const typed = /^\/([\w.:-]+)(?:\s|$)/.exec(prompt.trimStart())?.[1];
+    if (typed && registry.skills.some(s => s.name === typed)) {
+      await this.handlePreEvent({ tool_name: 'Skill', tool_input: { skill: typed }, session_id: sessionId });
+    }
   }
 
   /** The reply ended. Commits every run opened in this session. Returns the skills that failed. */

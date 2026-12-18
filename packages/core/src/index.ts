@@ -37,3 +37,4 @@ export type { UsageReport, SkillUsage, UsageEvent, HistorySource } from './usage
 export type { LogSkillRunOptions } from './adapters/log-skill-run.js';
 export { handleAppHook, type App, type AppHookInput } from './adapters/apps/hook.js';
 export { APP_HOOKS, addAppHooks } from './adapters/apps/config.js';
+export { findProjectRoot } from './project-root.js';

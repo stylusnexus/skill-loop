@@ -253,6 +253,8 @@ Or configure manually in `.claude/settings.json`:
 ```
 
 The hooks auto-detect skill usage via confidence scoring -- no explicit `Skill` tool call required.
+A skill you type as a slash command (`/sl review`) is logged by the prompt hook. It must be in the registry, and the name must match exactly.
+The hooks find your project from a subfolder or a worktree inside it by looking up the folder tree for `.skill-telemetry/registry.json`, then at `CLAUDE_PROJECT_DIR`. A separate checkout outside the project needs its own `skill-loop init`.
 
 Hooks run on every tool call. Install the core package globally (`npm i -g @stylusnexus/skill-loop`) and the hook runs `skill-loop-claude` directly (~0.05s) instead of resolving it through npx (~0.35s) each time; without a global install it falls back to npx. Re-running `skill-loop init` offers to update older npx-only hook commands.
 

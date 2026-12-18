@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { DetectionPipeline } from '../../detector.js';
 import { loadConfig } from '../../config.js';
+import { findProjectRoot } from '../../project-root.js';
 
 let stdin: Promise<string> | undefined;
 
@@ -15,8 +16,11 @@ export async function readHookInput<T>(): Promise<T | null> {
   }
 }
 
+/** The project this hook belongs to, even when Claude Code runs in a subfolder. */
+export const hookRoot = () => findProjectRoot(process.cwd());
+
 export async function hookPipeline(): Promise<DetectionPipeline> {
-  const projectRoot = process.cwd();
+  const projectRoot = await hookRoot();
   const config = await loadConfig(projectRoot);
   return new DetectionPipeline(projectRoot, join(projectRoot, config.telemetryDir), config.detection);
 }
