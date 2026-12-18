@@ -5,10 +5,11 @@ import type { SkillLoopConfig } from './types.js';
 
 export const DEFAULT_CONFIG: SkillLoopConfig = {
   schemaVersion: 1,
-  skillPaths: ['.claude/skills', '.claude/agents'],
+  skillPaths: ['.claude/skills', '.claude/agents', '.agents/skills', '.codex/skills', '.gemini/skills', '.grok/skills'],
   globalSkillPaths: [
     join(homedir(), '.claude', 'skills'),
     join(homedir(), '.claude', 'agents'),
+    ...['.agents', '.codex', '.gemini', '.grok'].map(app => join(homedir(), app, 'skills')),
   ],
   telemetryDir: '.skill-telemetry',
   thresholds: {

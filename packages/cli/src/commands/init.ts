@@ -1,4 +1,4 @@
-import { RegistryManager, loadConfig, claudeHookCommand, CLAUDE_HOOKS, USAGE_HOOKS, startTracking, type ClaudeHookEvent, trackedTelemetryWarning } from '@stylusnexus/skill-loop';
+import { RegistryManager, loadConfig, claudeHookCommand, CLAUDE_HOOKS, USAGE_HOOKS, startTracking, type ClaudeHookEvent, trackedTelemetryWarning, APP_HOOKS, addAppHooks, type App } from '@stylusnexus/skill-loop';
 import { readFile, writeFile, mkdir, copyFile, stat, rename, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -42,6 +42,7 @@ export async function initCommand(projectRoot: string): Promise<void> {
 
   // Offer to configure Claude Code hooks for auto-detection
   await offerHookSetup(projectRoot);
+  await offerAppHooks(projectRoot);
   await offerUsageSetup();
 
   // Install /sl slash command skill
@@ -112,6 +113,23 @@ async function offerMcpSetup(projectRoot: string): Promise<void> {
   await writeFile(mcpPath, JSON.stringify(mcpConfig, null, 2) + '\n');
   console.log(`Added skill-loop MCP server to .mcp.json (${pkgSpec}).`);
   console.log('Restart Claude Code or run /mcp to connect.');
+}
+
+/** Offers hooks for the other coding agents installed on this machine. */
+async function offerAppHooks(projectRoot: string): Promise<void> {
+  for (const app of Object.keys(APP_HOOKS) as App[]) {
+    if (!(await stat(join(homedir(), `.${app}`)).catch(() => null))) continue;
+    const { file, after } = APP_HOOKS[app];
+    if ((await readFile(join(projectRoot, file), 'utf-8').catch(() => '')).includes('skill-loop-claude')) continue;
+    console.log(`\nFound ${app}. Its hooks log skill runs and failed commands, with your request, stored locally.`);
+    if ((await ask(`Add them to ${file}? [y/N] `)).toLowerCase() !== 'y') continue;
+    try {
+      await addAppHooks(projectRoot, app);
+      console.log(`Saved ${file}. ${after}`);
+    } catch (e) {
+      console.log((e as Error).message);
+    }
+  }
 }
 
 /** Counting across projects needs hooks in the user's own settings. Off unless they say yes. */

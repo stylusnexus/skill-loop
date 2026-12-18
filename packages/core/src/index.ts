@@ -35,3 +35,5 @@ export type { Correction } from './corrections.js';
 export { usageReport, findInstalledSkill, readHistory, recordFromHook, startTracking, HISTORY_FOLDERS } from './usage.js';
 export type { UsageReport, SkillUsage, UsageEvent, HistorySource } from './usage.js';
 export type { LogSkillRunOptions } from './adapters/log-skill-run.js';
+export { handleAppHook, type App, type AppHookInput } from './adapters/apps/hook.js';
+export { APP_HOOKS, addAppHooks } from './adapters/apps/config.js';
