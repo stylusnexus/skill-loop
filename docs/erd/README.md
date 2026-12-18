@@ -5,7 +5,7 @@ skill-loop has no database. It keeps these records as JSON and JSONL files in
 
 ## Contents
 
-- Turn, Skill, Open run, Run, Amendment, Test case, Replay report
+- Turn, Skill, Open run, Run, Amendment, Test case, Replay report, Usage record
 
 Lines use crow's foot notation. The legend is at the bottom of the diagram.
 
