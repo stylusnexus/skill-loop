@@ -73,6 +73,8 @@ export interface SkillRun {
   /** Set if running under an evaluation */
   amendmentId?: string;
   /** How this run was detected. Defaults to 'explicit' for backward compat. */
+  /** Set when the agent reported the run itself, instead of a hook seeing it. */
+  reportedBy?: 'agent';
   detectionMethod?: DetectionMethod;
   /** 0.0–1.0. Defaults to 1.0 for backward compat. */
   detectionConfidence?: number;
