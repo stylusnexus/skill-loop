@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { loadConfig } from '../../config.js';
+import { findProjectRoot } from '../../project-root.js';
 import { DetectionPipeline } from '../../detector.js';
 import { readJson } from '../../storage.js';
 import type { SkillRegistry } from '../../types.js';
@@ -105,7 +106,7 @@ async function codexFailures(input: AppHookInput): Promise<string[]> {
 /** Handles one hook event and returns what to print for the agent. */
 export async function handleAppHook(app: App, input: AppHookInput): Promise<object> {
   // Grok's cwd can be a subfolder; its workspaceRoot is the project.
-  const root = input.workspaceRoot ?? input.cwd ?? process.cwd();
+  const root = await findProjectRoot(input.workspaceRoot ?? input.cwd ?? process.cwd());
   const config = await loadConfig(root);
   const telemetryDir = join(root, config.telemetryDir);
   const session = input.session_id;

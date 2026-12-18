@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { readHookInput, hookPipeline } from './read-input.js';
+import { readHookInput, hookPipeline, hookRoot } from './read-input.js';
 import { loadConfig } from '../../config.js';
 import { readJson, readJsonl } from '../../storage.js';
 import type { SkillRegistry, SkillRun } from '../../types.js';
@@ -16,7 +16,7 @@ export async function stopHook(): Promise<void> {
   const input = await readHookInput<{ session_id?: string }>();
   if (!input?.session_id) return;
   const failed = await (await hookPipeline()).handleStopEvent(input.session_id);
-  const notice = await failureNotice(process.cwd(), failed);
+  const notice = await failureNotice(await hookRoot(), failed);
   // systemMessage is shown to the user, not to the model.
   if (notice) process.stdout.write(JSON.stringify({ systemMessage: notice }));
 }
