@@ -54,15 +54,43 @@ failed runs before it gives a verdict.
 
 ## What it does
 
-1. **Observe**: Logs skill runs through Claude Code hooks, or when a tool or person reports them. A failed run keeps your request.
+1. **Observe**: Logs skill runs through the hooks of Claude Code, Codex, Gemini or Grok, or when a tool or person reports them. A failed run keeps your request.
 2. **Inspect**: Finds failure patterns, missing file references, content drift, routing errors and usage trends.
 3. **Amend**: Proposes targeted `SKILL.md` changes based on past runs.
 4. **Evaluate**: Runs the old and new skill on fixed test cases, with a runner and model that you choose.
 5. **Apply or roll back**: Applies the changes you choose, backs up the original files and restores them on request.
 
+## Other agents
+
+`skill-loop init` offers hooks for Codex, Gemini CLI and Grok if it finds them in
+your home folder. It asks before it writes a file.
+
+| App | How runs are logged | Old-versus-new runner | Tested on a real session |
+|-----|---------------------|-----------------------|--------------------------|
+| Claude Code | Hooks see them | Write your own | Yes |
+| Codex | Hooks see them (`.codex/hooks.json`) | [`codex.mjs`](packages/cli/examples/runners/codex.mjs) | Yes, 0.177.4 |
+| Gemini CLI | Hooks see them (`.gemini/settings.json`) | [`gemini.mjs`](packages/cli/examples/runners/gemini.mjs) | **No** |
+| Grok | Hooks see them (`.grok/hooks/skill-loop.json`) | None yet | **No** |
+| Other MCP apps | The agent reports them | None | See below |
+
+- **Codex:** trust the project and approve the hooks in `/hooks`. Codex hooks do
+  not say whether a command failed, so skill-loop reads that from the Codex
+  session log. A change to that log format would hide failures.
+- **Grok:** approve the project with `/hooks-trust`. Grok also runs the Claude
+  Code hooks, and those runs are logged as Grok.
+- **Gemini and Grok** were built from their source code and documentation.
+- **Apps without hooks:** the MCP server asks the agent to report each skill run.
+  Reports are marked `reportedBy: agent`. In our test without hooks, Claude Code
+  (Haiku) reported 4 of 5 runs and Codex 5 of 5. Codex called both successful
+  deploys "partial". Before the instruction was reworded, they reported 0 of 5
+  and 3 of 5. Expect missed and wrong reports.
+- **Asking first:** an app that cannot show a yes/no prompt gets no failure data
+  until the agent confirms that you agreed. skill-loop cannot check that.
+
 ## Which skills you never use
 
-`skill_loop_usage` lists every installed skill (personal, project and plugin) with
+`skill_loop_usage` lists every installed skill (personal, project and plugin,
+including `.agents`, `.codex`, `.gemini` and `.grok` skill folders) with
 how often it was used in the last 30, 60 or 90 days. Ask your agent: "which of my
 skills are unused over 90 days?" skill-loop only reports. It removes nothing.
 
@@ -72,8 +100,8 @@ skills are unused over 90 days?" skill-loop only reports. It removes nothing.
 - **Past sessions:** the tool can also read your Claude, Codex, Gemini or other
   session folder. It asks first and saves nothing from them. A large history can
   take most of a minute. In apps that cannot ask you, run
-  `skill-loop usage --read-history claude` yourself. Gemini sessions cannot be
-  read yet.
+  `skill-loop usage --read-history claude` yourself. Gemini reading is not yet
+  tested on real sessions that used a skill.
 - **Wrong results:** when you correct what a skill produced, your agent records
   your words with `skill_loop_log`. The report shows tool errors and corrections
   for this project as two numbers. Rate limits, network failures and tools you
@@ -355,7 +383,7 @@ For programmatic use, individual tools are also available:
 
 ### 1. Scan your skills
 
-skill-loop reads SKILL.md files from your configured paths (default: `.claude/skills/` and `.claude/agents/`). It extracts:
+skill-loop reads SKILL.md files from your configured paths (default: `.claude/skills/`, `.claude/agents/`, and the `skills/` folders under `.agents/`, `.codex/`, `.gemini/` and `.grok/`). It extracts:
 
 - **Name and description** from YAML frontmatter
 - **Referenced files** (backtick-quoted paths in the skill body)
@@ -493,8 +521,9 @@ No data leaves your machine unless you explicitly configure a sync plugin.
 
 ### What skill-loop can read
 
-- SKILL.md files in your configured `skillPaths` (default: `.claude/skills/`, `.claude/agents/`)
+- SKILL.md files in your configured `skillPaths` (see [Scan your skills](#1-scan-your-skills))
 - File existence checks for referenced paths (to detect staleness)
+- With the Codex hooks, the session log Codex names, to find failed commands
 - Your `skill-loop.config.json` (if it exists)
 - Git branch and commit state (for amendments)
 

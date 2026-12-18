@@ -173,3 +173,15 @@ agent did not read "record corrections" in the tool description.
 
 Not tested: long sessions, several skills in one session, other agents, and
 sessions where many other tools and instructions compete.
+
+## Other agents (2026-12-17)
+
+| Check | Result |
+|---|---|
+| Codex 0.177.4 runs a broken skill with the hooks installed | Logged as a failure, with the request and a file snapshot |
+| Codex runner: broken skill against fixed skill, 2 runs each | Old 0, new 1, accepted |
+| Self-report without hooks, first instruction | Claude Code (Haiku) 0 of 5, Codex 3 of 5 |
+| Self-report without hooks, reworded instruction | Claude Code 4 of 5, Codex 5 of 5 (2 successes reported as "partial") |
+
+Not tested: Gemini CLI (the test account is not eligible for it) and Grok (not
+installed). Their adapters are tested with events written from their source code.
