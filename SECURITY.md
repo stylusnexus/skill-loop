@@ -19,6 +19,15 @@ add a sync plugin.
 | What you said was wrong with a skill's output, secrets replaced by pattern | `.skill-telemetry/corrections.jsonl` | When your agent records a correction |
 | Test cases built from failed runs | `.skill-telemetry/fixtures/` | When you run `skill-loop fixture` |
 
+## What can reach git
+
+- The telemetry folder ignores itself, so its files are not committed.
+- A fix written by your agent is refused if it quotes 40 or more characters of a
+  saved request or error, or holds something that looks like a token. A
+  paraphrase or a short private word can pass: read the diff before you merge.
+- The built-in `amend` fix says how many runs failed, not what the errors said.
+- Sync plugins never get saved requests, earlier requests or file copies.
+
 ## Past sessions
 
 `skill_loop_usage` reads your session files only when you ask and agree. It keeps

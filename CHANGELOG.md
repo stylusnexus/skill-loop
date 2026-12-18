@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - A skill whose steps failed was logged as a success. The Claude Code hooks now record failed tools and close a run when the reply ends. Run `skill-loop init` again to add the new hooks.
 
 ### Changed
+- Saved text stays out of git: the telemetry folder ignores itself, agent-written fixes may not quote requests or errors, and `amend` no longer copies error text into the skill.
 - Rate limits, network failures and tools you stopped no longer mark a skill run as failed.
 - A failed tool marks the latest skill run in the reply as failed, even if Claude then recovers. An interrupted reply is logged as `unknown`.
 - `evaluate` no longer estimates a score from the type of fix. It needs test cases and a runner.

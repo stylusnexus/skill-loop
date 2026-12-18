@@ -17,6 +17,7 @@ import { TelemetryWriter } from './telemetry.js';
 import { snapshotWorkspace, keepSnapshot } from './snapshot.js';
 import { scrubCredentials, prepareInput, inputForOutcome } from './run-input.js';
 import { isNoiseError } from './corrections.js';
+import { keepOutOfGit } from './private.js';
 
 // ─── Registry Cache ───────────────────────────────────────────────
 
@@ -547,6 +548,8 @@ export class DetectionPipeline {
 
     // An interrupted reply never reaches Stop, so its outcome is not known.
     await this.handleStopEvent(sessionId, 'unknown');
+    // Projects set up before this existed get it on their next prompt.
+    await keepOutOfGit(this.projectRoot, this.telemetryDir);
     await pruneTurns(this.telemetryDir);
     const previous = await readTurn(this.telemetryDir, sessionId);
     const turn: Turn = {
