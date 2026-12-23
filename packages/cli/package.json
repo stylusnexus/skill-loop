@@ -1,15 +1,18 @@
 {
   "name": "@stylusnexus/skill-loop-cli",
   "version": "0.4.2",
-  "description": "CLI for skill-loop: inspect, amend, evaluate, and maintain AI coding tool skills",
+  "description": "Find and fix stale or failing SKILL.md files for Claude Code, Codex and other AI coding agents. CLI and MCP server.",
+  "keywords": ["skill-md", "agent-skills", "claude-code", "codex", "mcp", "stale-skills", "skill-maintenance", "ai-coding-agent"],
   "bin": {
     "skill-loop": "dist/index.js",
+    "skill-loop-cli": "dist/index.js",
     "skill-loop-mcp": "dist/mcp-server.js"
   },
   "files": [
     "dist",
     "skills",
-    "examples"
+    "examples",
+    "llms.txt"
   ],
   "scripts": {
     "build": "tsc",

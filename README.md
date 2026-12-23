@@ -10,6 +10,36 @@ SKILL --> RUN --> OBSERVE --> INSPECT --> FIX
   +---------------------------------------+
 ```
 
+## Set up (for coding agents)
+
+Use skill-loop when `SKILL.md` or agent files go stale: they point at files that moved, stop triggering, or start failing as the code changes.
+
+Run this in the project root:
+
+```bash
+npx -y -p @stylusnexus/skill-loop-cli skill-loop init
+```
+
+With no terminal to answer, `init` answers **no** to every question. It then registers the skills and changes no agent settings. To connect the MCP server, ask the user, then add this to `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "skill-loop": { "command": "npx", "args": ["-y", "-p", "@stylusnexus/skill-loop-cli", "skill-loop-mcp"] }
+  }
+}
+```
+
+Then:
+
+```bash
+npx -y -p @stylusnexus/skill-loop-cli skill-loop status    # health of each skill
+npx -y -p @stylusnexus/skill-loop-cli skill-loop inspect   # what is broken and why
+npx -y -p @stylusnexus/skill-loop-cli skill-loop amend     # propose fixes
+```
+
+`amend` writes simple template changes on a git branch and pushes nothing. For a better fix, read the failures with the `skill_loop_failures` MCP tool and edit the skill.
+
 ## What it is
 
 A *skill* is a text file of instructions that an AI coding tool follows, such as

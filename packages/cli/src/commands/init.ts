@@ -293,6 +293,11 @@ async function installSlSkill(): Promise<void> {
 }
 
 function ask(question: string): Promise<string> {
+  // An agent or script has no one to answer. Without this, setup stops at the first question.
+  if (!process.stdin.isTTY) {
+    console.log(`${question.trim()} n (no terminal to answer)`);
+    return Promise.resolve('n');
+  }
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((resolve) => {
     rl.question(question, (answer) => {

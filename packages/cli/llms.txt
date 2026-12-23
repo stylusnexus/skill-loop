@@ -1,0 +1,23 @@
+# skill-loop
+
+> Finds and fixes stale or failing SKILL.md and agent files for AI coding tools (Claude Code, Codex, Copilot and MCP clients).
+
+Use it when skills point at files that moved, stop triggering, or start failing as the code changes. It records skill runs locally, flags broken file references and failure patterns, proposes SKILL.md patches on a git branch, and rolls back a change that makes things worse. It is a TypeScript CLI and MCP server. Node 18 or later. MIT.
+
+## Set up
+
+    npx -y -p @stylusnexus/skill-loop-cli skill-loop init
+
+With no terminal to answer, init answers no to every question: it registers the skills and changes no agent settings.
+
+## Commands
+
+- skill-loop status: health of each skill
+- skill-loop inspect: what is broken and why
+- skill-loop amend: propose fixes on a git branch
+
+## Links
+
+- README: https://github.com/stylusnexus/skill-loop#readme
+- npm CLI and MCP server: https://www.npmjs.com/package/@stylusnexus/skill-loop-cli
+- npm core library: https://www.npmjs.com/package/@stylusnexus/skill-loop
